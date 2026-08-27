@@ -1,0 +1,286 @@
+module bva3144_lna_cfg (
+    input  wire       clk,        // 50 MHz Input Clock (20 ns cycle)
+    input  wire       rst_n,      // Active-low asynchronous reset
+    input  wire       start,      // High to trigger serial write (Edge detected)
+    input  wire [2:0] cntrl,      // Control select for 8-bit truth table
+    input  wire [6:0] di,         // Direct Input Data (passed through)
+    
+    output reg        ps_n,       // P/S bar control signal (High = Serial, Low = Parallel)
+    output reg        si,         // Serial Input Data
+    output reg        le,         // Latch Enable (Active High)
+    output reg        spi_clk,    // 10 MHz SPI Clock Output
+    output reg        valid,      // Valid Flag output
+    output reg  [6:0] do_out      // Direct Output Data (Latched DO)
+);
+
+    // Decoding Attenuation Table (Value * 4)
+    reg [7:0] atten_word;
+    
+    always @(*) begin
+        case (cntrl)
+            3'b000: atten_word = 8'b00000000; // Max Gain (0 dB)
+            3'b001: atten_word = 8'b00000001; // 0.25 dB
+            3'b010: atten_word = 8'b00000010; // 0.5 dB
+            3'b011: atten_word = 8'b00000100; // 1 dB
+            3'b100: atten_word = 8'b01000000; // 16 dB (16 * 4 = 64)
+            3'b101: atten_word = 8'b00001000; // 2 dB
+            3'b110: atten_word = 8'b00010000; // 4 dB
+            3'b111: atten_word = 8'b01111111; // 31.75 dB
+            default: atten_word = 8'b00000000;
+        endcase
+    end
+
+    // Clock Divider: 50 MHz to 10 MHz Enable Pulse (every 5 cycles / 100 ns)
+    reg [2:0] clk_cnt;
+    reg       tick_10mhz;
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            clk_cnt    <= 3'd0;
+            tick_10mhz <= 1'b0;
+        end else begin
+            if (clk_cnt == 3'd4) begin
+                clk_cnt    <= 3'd0;
+                tick_10mhz <= 1'b1;
+            end else begin
+                clk_cnt    <= clk_cnt + 1'b1;
+                tick_10mhz <= 1'b0;
+            end
+        end
+    end
+
+    // Edge Detection Logic for the VIO Start Signal
+    reg start_d;
+    wire start_edge;
+    
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            start_d <= 1'b0;
+        end else begin
+            start_d <= start;
+        end
+    end
+    assign start_edge = start && !start_d; // Pulses high for 1 clk cycle on transition
+
+    // FSM States
+    localparam IDLE        = 4'd0,
+               SETUP_PSSU  = 4'd1, // Tpssu setup >= 100 ns
+               SHIFT_DATA  = 4'd2, // Shift 8 bits LSB to MSB
+               LE_SETUP    = 4'd3, // Tlesu >= 10 ns delay before LE assertion
+               LE_PULSE    = 4'd4, // Tlepw >= 30 ns LE High pulse
+               HOLD_PSIH   = 4'd5, // Tpsih hold >= 100 ns
+               DONE        = 4'd6; // Transmission Complete
+  
+    reg [3:0] state;
+    reg [7:0] shift_reg;
+    reg [3:0] bit_cnt;
+
+    // FSM Sequential Logic
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state     <= IDLE;
+            ps_n      <= 1'b0; // Default parallel mode
+            si        <= 1'b1; // Idle high
+            le        <= 1'b0;
+            spi_clk   <= 1'b0;
+            valid     <= 1'b0;
+            bit_cnt   <= 0;
+            do_out    <= 7'b0;
+            shift_reg <= 8'b0;
+        end else begin
+            case (state)
+                IDLE: begin
+                    ps_n    <= 1'b0;
+                    si      <= 1'b1;
+                    le      <= 1'b0;
+                    spi_clk <= 1'b0;
+                    valid   <= 1'b0;
+                    bit_cnt <= 0;
+
+                    // Only transition on an explicit rising edge event
+                    if (start_edge) begin
+                        shift_reg <= atten_word;
+                        ps_n      <= 1'b1; // Drive P/S High to enter Serial mode
+                        state     <= SETUP_PSSU;
+                    end
+                end
+                SETUP_PSSU: begin
+                    ps_n <= 1'b1;
+                    si   <= 1'b0;
+                    if (tick_10mhz) begin
+                        si    <= shift_reg[0]; // Set LSB (D0) on SI line
+                        state <= SHIFT_DATA;
+                    end
+                end
+                SHIFT_DATA: begin
+                    if (tick_10mhz) begin
+                        spi_clk <= ~spi_clk; // Toggle SPI clock
+
+                        // Change data on falling edge (clk going 1 -> 0)
+                        if (spi_clk == 1'b1) begin
+                            if (bit_cnt < 4'd7) begin
+                                bit_cnt   <= bit_cnt + 1'b1;
+                                shift_reg <= {1'b0, shift_reg[7:1]};
+                                si        <= shift_reg[1]; // Shift next bit (LSB -> MSB)
+                            end else begin
+                                state   <= LE_SETUP;
+                                bit_cnt <= 0;
+                            end
+                        end
+                    end
+                end
+                LE_SETUP: begin
+                    if (tick_10mhz) begin
+                        spi_clk <= 1'b0;
+                        si      <= 1'b1; // Drive SI high post-transfer
+                        state   <= LE_PULSE;
+                    end
+                end
+                LE_PULSE: begin
+                    if (tick_10mhz) begin
+                        le    <= 1'b1; // Pulse Latch Enable High
+                        state <= HOLD_PSIH;
+                    end
+                end
+                HOLD_PSIH: begin
+                    if (tick_10mhz) begin
+                        le     <= 1'b0; // Lower LE
+                        do_out <= di;   // Sample/Latch DO bus at valid point
+                        state  <= DONE;
+                    end
+                end
+                DONE: begin
+                    if (tick_10mhz) begin
+                        ps_n  <= 1'b0; // Drop P/S low to return to initial state
+                        valid <= 1'b1; // Pulse output valid
+                        state <= IDLE; // Transitions to IDLE and waits regardless of start  level
+                    end
+                end
+                default: state <= IDLE;
+            endcase
+        end
+    end
+endmodule
+
+
+module SPI_LNA_V14 (
+    input  wire       clk_50mhz,  // 50 MHz Clock input
+    input  wire       rst_n,      // Active-low Reset
+    input  wire       start,      // Start transmission command
+    input  wire [2:0] cntrl,      // Attenuation state control
+    input  wire [6:0] di,         // Data Input bus
+    
+    output wire [6:0] do_out,     // Data Output bus
+    output wire       ps_n,       // Serial mode select line (P/S bar)
+    output wire       si,         // Serial Data line
+    output wire       le,         // Latch Enable signal
+    output wire       spi_clk,    // 10 MHz SPI Clock
+    output wire       valid       // Data valid flag
+);
+
+    // Instantiate Sub-module Controller
+    bva3144_lna_cfg bva3144_lna_cfg_inst (
+        .clk     (clk_50mhz),
+        .rst_n   (rst_n),
+        .start   (start),
+        .cntrl   (cntrl),
+        .di      (di),
+        .ps_n    (ps_n),
+        .si      (si),
+        .le      (le),
+        .spi_clk (spi_clk),
+        .valid   (valid),
+        .do_out  (do_out)
+    );
+
+endmodule
+
+`timescale 1ns / 1ps
+
+module LNA_TB_V14;
+    // Inputs
+    reg       clk_50mhz;
+    reg       rst_n;
+    reg       start;
+    reg [2:0] cntrl;
+    reg [6:0] di;
+    
+    // Outputs
+    wire [6:0] do_out;
+    wire       ps_n;
+    wire       si;
+    wire       le;
+    wire       spi_clk;
+    wire       valid;
+
+    // Instantiate Top Module
+    SPI_LNA_V14 uut (
+        .clk_50mhz (clk_50mhz),
+        .rst_n     (rst_n),
+        .start     (start),
+        .cntrl     (cntrl),
+        .di        (di),
+        .do_out    (do_out),
+        .ps_n      (ps_n),
+        .si        (si),
+        .le        (le),
+        .spi_clk   (spi_clk),
+        .valid     (valid)
+    );
+
+    // Generate 50 MHz Clock (20ns period)
+    always #10 clk_50mhz = ~clk_50mhz;
+
+    initial begin
+        // Initialize Inputs
+        clk_50mhz = 0;
+        rst_n     = 0;
+        start     = 0;
+        cntrl     = 3'b000;
+        di        = 7'b0001000;
+
+        // Apply Reset
+        #100;
+        rst_n = 1;
+        #100;
+
+        // --- TEST SEQUENCE 1: 16dB Attenuation ---
+        // Simulating Hardware VIO where 'start' stays high for an extended time
+        $display("[%0t ns] --- Starting 16dB Attenuation Sequence (start stays high) ---", $time);
+        cntrl = 3'b100; 
+        #20;
+        
+        start = 1; // Assert start and leave it high
+        
+        // Wait for output valid assertion to confirm transmission finish
+        @ (posedge valid);
+        $display("[%0t ns] --- First Transmission Successful! Valid asserted. ---", $time);
+        
+        // Keep start high for another 500ns to verify it does NOT run a second time
+        #500; 
+        
+        // --- TEST SEQUENCE 2: 4dB Attenuation ---
+        // Change control signal and toggle start to run a second time
+        $display("[%0t ns] --- Changing control to 4dB Attenuation and toggling start ---", $time);
+        start = 0; // Clear start signal
+        cntrl = 3'b110; // Change selection to 4dB
+        #100; // Let edge detection settle in IDLE state
+        
+        start = 1; // Bring start high again
+        @ (posedge valid);
+        $display("[%0t ns] --- Second Transmission Successful! Valid asserted. ---", $time);
+
+        #200;
+        start = 0;
+        #200;
+        $finish;
+    end
+
+    // VCD Dump
+    initial begin
+        $dumpfile("LNA_TB_V14.vcd");
+        $dumpvars(0, LNA_TB_V14);
+    end
+
+endmodule
+
