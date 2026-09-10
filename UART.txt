@@ -1,0 +1,1906 @@
+`timescale 1ns / 1ps
+module  PL_UART_115p2k(   
+                            /*   CLOCKS           */
+                input                    CLK_27M_IN_0           ,
+                input                    UART_RESETn           ,
+                            /*   FRONT PANEL UART  */           
+                output                  LIM_TXD                 ,
+                input                   LIM_RXD           ,
+                output[31:0]          PA_BITE_OUT
+                );
+/*-----------------------------------------------------------------------------------------------------*/
+								wire		   		   CLK_27M_BUFF               ;
+								wire		   		   ADC_CLK_BUFF               ;
+								wire		   			TX_FPGA_RESET            	;
+								wire                 DAC_DATA_CLK               ;
+								wire 		[47:00]     BEAM_LEARN_DATA_			   ;								
+(*KEEP="TRUE"*)
+								wire                 clk_2p88_MHz               ;               																	
+								wire                 ODU_NORMAL_STD_BY          ;									
+								wire                 CHKNG                      ;	
+								wire     [07:00]     RX_FREQ_VALUE                  ;
+								wire                 RX_FREQ_TRIGGER            ,
+														   PA_MODULE_TRIGGER          ,
+															BB_MODULE_TRIGGER          ,
+															BEAM_LEARN                 ,
+														   PSM_MODULE_TRIGGER         ;
+								wire     [55:00]     PA_MODULE_DATA             ;
+								wire     [127:00]    BB_MODULE_DATA             ;
+								wire     [95:00]     PSM_MODULE_DATA            ;
+								wire     [15:00]     PSM_MODULE_DATA_CHK_SUM    ,
+														   PA_MODULE_DATA_CHK_SUM     ;
+								reg            		FEC_ON_OFF       				;
+								reg		[07:00]     spi_clk_27by256M = 8'd 0   ;
+
+								wire     [63:00]     BYTE_ODU                   ;
+								wire     [15:00]     ODU_MODULE_DATA_CHK_SUM    ;	
+								wire                 ODU_BITE_FLAG              ;		
+								wire 		[47:00]	   LINK_STAT_DATA__ 				;
+(*KEEP="TRUE"*)
+								wire     [15:00]     TX_FREQ_WORD               ,
+														   RX_FREQ_WORD               ;
+								wire                 temp_clk                   ;
+(*KEEP="TRUE"*)
+								wire  		         LIM_TXD_FPGA               ;	
+								wire     [13:00]     DAC_I_DATA_BUFF            ,
+														   DAC_Q_DATA_BUFF            ;
+(*KEEP="TRUE"*)									
+								wire                 CLK_9P6_16X                ;
+/*   TX RX SIGNALS          */																																																
+								wire               	V3_TX_RX_FPGA_GPIO1        ;								
+
+								wire    [23:00]      POLY_BYTE_24               ;
+(*KEEP="TRUE"*)
+								wire                 LIM_TX_CLK                 ,
+															LIM_TX_DATA                ,
+															LIM_RX_CLK						,
+															LIM_RX_DATA						;
+								wire                 CLK_1X                     ;
+								wire                 CLK_2X                     ;
+								wire                 CLK_87p04_MHz              ;
+								wire                 CLK_200_MHz                ;
+								 
+(*KEEP="TRUE"*)					
+								wire signed [15:00]  I_TIMING_SYNC              ,
+															Q_TIMING_SYNC				   ;
+(*KEEP="TRUE"*)					
+			               wire signed [15:00]  I_TIMING_SYNC_expjw        ,
+												         Q_TIMING_SYNC_expjw			;	
+												
+			               wire signed [15:00]  vco_cos                    ,
+												         vco_sin				         ;												
+(*KEEP = "TRUE"*)														
+								wire                 SYMBOL_BIT_CLK             ,				
+															DECODED_BIT                ,			
+															SYMBOL_CLK                 ,
+															ERROR_FLAG                 ;
+(*KEEP = "TRUE"*)												
+								wire signed [15:00]  I_RC                       , 
+															Q_RC                       ;																							
+(*KEEP = "TRUE"*)							
+								wire signed [15:00]  I_CARRIER_SYNC             ,
+														   Q_CARRIER_SYNC             ;	
+(*KEEP = "TRUE"*)							
+			               wire signed [15:00]  SIGNUM_I                   ,
+												         SIGNUM_Q                   ;		
+(*KEEP = "TRUE"*)				
+			               wire signed [15:00]  I_equalized                ,
+			                                    Q_equalized                ;
+			               wire                 CARRIER_RESET              ;
+(*KEEP="TRUE"*)
+								wire                 Tx_Hop_Signal              ;
+(*KEEP="TRUE"*)
+								wire                 Rx_Hop_Signal              ;
+
+(*KEEP = "TRUE"*)
+					         wire                 RESET_WAVEFORM             ;
+					         wire                 CARRIER_RESET_1            ; 
+(*KEEP="TRUE"*)									
+								wire                 DIG_DATA_LPBK_SIG          ,
+															DIG_MOD_LPBK_SIG           ,
+															ANA_DATA_LPBK_SIG          ,
+															MB_PULSE                   ,
+															MB_LOW_PULSE               ;
+
+								wire 						reset_dac_config				;
+								wire 						reset_adc_n	      			;
+								wire 						reset_modem_n      			;
+								wire 						clk_9_MHz          			;
+
+(* keep="true" *) wire FREQ_WORD_TRIGGER,MODE,CLK_9P6_KHZ,data_present_buf_2,DSP_EMIF_DATA,FP_TX_ON_OFF_FLAG,FP_TDD_FLAG;					
+											
+
+//endmodule	
+        /*-------------------------------------------------------------------------------------------------*/	   														 																														
+         /*-------------------------------------------------------------------------------------------------------*/		
+CLK_DIV 				          TTTTTTTTTTTTT (
+																.master_clk(CLK_27M_IN_0              ), 
+																.clk(temp_clk                         ), 
+																.div(7'd 5                           ), 
+																.reset(UART_RESETn                  )
+                                        );
+         /*-------------------------------------------------------------------------------------------------------*/		
+CLK_DIV 				         TTTTTTTTTT11 (
+															   .master_clk(temp_clk                  ), 
+															   .clk(CLK_9P6_16X                      ), 
+															   .div(7'd 5                            ), 
+															   .reset(UART_RESETn                  )
+                                        );
+         /*-------------------------------------------------------------------------------------------------------*/		
+CLK_DIV                   TTTTTTTTTTTT1t (
+															   .master_clk(CLK_9P6_16X               ), 
+															   .clk(CLK_9P6_KHZ                      ), 
+															   .div(7'd 16                           ), 
+															   .reset(UART_RESETn                  )
+                                        ); 										  								  
+         /*-------------------------------------------------------------------------------------------------------*/			
+UART_RX_FP                    UARTRXXXXXX(   
+																.clk(CLK_9P6_16X                      ), 
+																.reset(UART_RESETn                  ),
+                                                                .CLK_9P6_KHZ(CLK_9P6_KHZ              ),																
+																.DATA_IN(   LIM_RXD                   ), 
+																.UART_TRANSMIT(   LIM_TXD             ), 
+																.CHKNG(                          ),
+//																.RF_BITE_SDO(              ),
+//																.RF_BITE_SS(                ),
+//																.RF_BITE_SCK(              ),
+
+																.RX_FREQ_VALUE(          ),
+																.RX_FREQ_TRIGGER(      ),
+																.PA_MODULE_TRIGGER(  ),
+																.PA_MODULE_DATA(        ),
+																.BB_MODULE_TRIGGER(  ),
+																.BB_MODULE_DATA(        ),	
+																.BEAM_LEARN(                ),																	
+																.PSM_MODULE_TRIGGER(),
+																.PSM_MODULE_DATA(      ),
+                                                                .PSM_MODULE_DATA_CHK_SUM(              ),
+                                                                .PA_MODULE_DATA_CHK_SUM(                ),
+                                                                .ODU_BITE_FLAG(          ), 
+                                                                .BYTE_ODU(                    ),
+                                                                .ODU_MODULE_DATA_CHK_SUM(                ),
+                                                                .DSP_EMIF_DATA(          ),
+                                                                .FP_TX_ON_OFF_FLAG(  ),
+                                                                .FP_TDD_FLAG(              ),
+                                                                .ODU_NORMAL_STD_BY(  ),
+                                                                .LINK_STAT_DATA__ (   ),
+                                                                .FREQ_WORD_TRIGGER(  ),
+                                                                .TX_FREQ_WORD(            ),
+                                                                .RX_FREQ_WORD(            ),
+                                                                .MODE(                            ),
+
+																.DATA_LPBK_ON_OFF(    		),
+																.DIG_MOD_LPBK_ON_OFF(  		),
+																.ANLG_MOD_LPBK_ON_OFF(   	),
+																.PA_BITE_OUT(PA_BITE_OUT),
+
+																.POLY_BYTE_24(POLY_BYTE_24            )
+														)  ;			
+         /*-------------------------------------------------------------------------------------------------------*/	
+endmodule	
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/*                                              CLK DIV NETWORK                                                                        */
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+module    			CLK_DIV(
+										master_clk       , 
+										clk              , 
+										div              , 
+										reset
+								 );	
+input               				master_clk       , 
+										reset            ; 
+input      		[06:00]    		div              ;
+output reg          				clk              ;
+reg        		[06:00]    		clk_div_cnt      ; 
+
+always @(posedge master_clk) 
+begin  
+				if (reset == 0) 
+					 begin 
+								clk_div_cnt 	<= 0 		; 
+								clk 				<= 0 		; 
+					 end
+		else 
+					 begin 
+								clk_div_cnt 	<= (clk_div_cnt == (div-1)) ? 1'b 0 :  clk_div_cnt + 1'b 1                         ;
+								clk         	<= (clk_div_cnt == 0      ) ? 1'b 1 : (clk_div_cnt == (div >> 1) ) ? 1'b 0  : clk  ;	  			  
+					 end
+end  
+endmodule
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/*                                                        UART RX MODULE                                                     */
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+module            UART_RX_FP(  	
+                              clk                 		,
+										reset               		, 
+										CLK_9P6_KHZ             ,
+										DATA_IN             		, 						 
+										UART_TRANSMIT       		,
+										CHKNG               		,
+//										RF_BITE_SDO         		,
+//										RF_BITE_SS          		,
+//										RF_BITE_SCK         		,
+										RX_FREQ_VALUE      		,
+										RX_FREQ_TRIGGER         ,
+										PA_MODULE_TRIGGER   		,									 
+										PA_MODULE_DATA      		,
+										BB_MODULE_TRIGGER   		,									 
+										BB_MODULE_DATA      		,	
+										BEAM_LEARN		         ,
+										PSM_MODULE_TRIGGER  		,									 
+										PSM_MODULE_DATA		   ,
+                              PSM_MODULE_DATA_CHK_SUM	,
+										PA_MODULE_DATA_CHK_SUM  ,
+										ODU_BITE_FLAG           ,
+                              BYTE_ODU                ,
+                              ODU_MODULE_DATA_CHK_SUM	,
+                              DSP_EMIF_DATA           ,
+                              FP_TX_ON_OFF_FLAG       ,
+                              FP_TDD_FLAG		         ,
+                              ODU_NORMAL_STD_BY			,
+										
+										LINK_STAT_DATA__ 			,
+										FREQ_WORD_TRIGGER       ,
+                              TX_FREQ_WORD            ,
+                              RX_FREQ_WORD            ,
+                              MODE         				,
+
+                              DATA_LPBK_ON_OFF        ,
+                              DIG_MOD_LPBK_ON_OFF     ,
+                              ANLG_MOD_LPBK_ON_OFF    ,
+                              PA_BITE_OUT,
+																				 
+										 POLY_BYTE_24
+                          );
+         /*-------------------------------------------------------------------------------------------------------*/	
+
+(*KEEP="TRUE"*)
+output   reg                  FREQ_WORD_TRIGGER       ;
+input          [47:00]        LINK_STAT_DATA__        ;
+reg            [47:00]        BEAM_LEARN_DATA_        =  48'b0000_0000_0000_0000_0000_0000_0011_0000_0000_1100_0000_0011 ;
+output                        ODU_NORMAL_STD_BY       ;			
+output                        FP_TX_ON_OFF_FLAG       ,
+                              FP_TDD_FLAG             ;			
+output   reg   [15:00]        DSP_EMIF_DATA   			;
+
+(*KEEP="TRUE"*) output reg[31:0]PA_BITE_OUT;
+
+
+input                         CLK_9P6_KHZ             ;
+output                        ODU_BITE_FLAG           ;
+input          [63:00]        BYTE_ODU                ;
+input          [15:00]        ODU_MODULE_DATA_CHK_SUM ; 
+
+input          [15:00]        PSM_MODULE_DATA_CHK_SUM ,
+                              PA_MODULE_DATA_CHK_SUM  ;
+output                   		PA_MODULE_TRIGGER       ;
+input        	[55:00]     	PA_MODULE_DATA          ;
+output                   		BB_MODULE_TRIGGER       ;
+input        	[127:00]     	BB_MODULE_DATA          ;
+output 								BEAM_LEARN              ;
+output                   		PSM_MODULE_TRIGGER      ;
+input        	[95:00]     	PSM_MODULE_DATA         ;
+									
+input                    		clk                 	   , 
+										reset               	   ;
+input                    		DATA_IN             	   ;
+output   reg				 		RX_FREQ_TRIGGER             ;				 
+output   reg             		UART_TRANSMIT           ;
+output                   		CHKNG                   ;
+
+(*KEEP="TRUE"*)
+output                        DATA_LPBK_ON_OFF        ,
+                              DIG_MOD_LPBK_ON_OFF     ,
+                              ANLG_MOD_LPBK_ON_OFF    ;
+output   reg   [23:00]        POLY_BYTE_24            ;										
+/////////////////////////////////////////////////////////////
+(*KEEP="TRUE"*)
+      	wire 	[07:00]     	data_out            	   ;
+(*KEEP="TRUE"*)
+			reg 	[15:00]     	frame_length        	   ; 	  
+			reg 	[15:00] 	 		LENGTH      		      ;
+         reg 	[07:00]		 	SOURCE_ID               ,
+										DESTINATION_ID          ,
+										FUNCTION                ,
+										DATA_TYPE               ,
+										CHECK_SUM               ,
+										CHECK_SUM_ACK           ,
+										CHECK_SUM_RETURN        ;
+										
+			reg 	[15:00]     	CHECK_SUM_DATA          ,
+										LENGTH_RETURN           ;
+										
+			wire 	[15:00]     	CHK_SUM_DATA_TX      	,
+										CHK_SUM_DATA_BB      	,
+										CHK_SUM_DATA_PA      	,
+										CHK_SUM_DATA_PSM     	,
+										CHECK_SUM_DATA_ODU      ;
+										
+			wire 	[07:00]     	CHECK_SUM_RETURN_TX     ,
+										CHECK_SUM_RETURN_BB     ,
+										CHECK_SUM_RETURN_PA     ,
+										CHECK_SUM_RETURN_PSM    ,
+                              CHECK_SUM_RETURN_ODU    ;										
+			
+			reg 	[12:00]       	delay_RETURN_FRAME      ;
+			
+			reg             		COMMAND_FRAME_TX        ,
+										COMMAND_FRAME_BB        ,
+										COMMAND_FRAME_PA        ,
+										COMMAND_FRAME_PSM       ;
+										
+			reg             		ACK_FRAME_TRIGGER       ,
+										NO_ACK_FRAME_TRIGGER    ,
+								 
+										POWER_RUN               ,
+										POWER_START             ,
+								 
+										COMMAND_FRAME           ,
+										STORE_DATA_FRAME        ,
+										POWER_ON_SETTINGS_FRAME ,
+										HOP_TABLE_FRAME         ,
+										CHECK_READY_FRAME       ,
+										RUN_TX_MODULE_BITE      ,
+										RUN_BITE                ,
+										BB_RUN_TIME             ,
+										BB_BITE                 ,
+								 
+										TX_MODULE               ,
+										PA_MODULE               ,
+										BB_MODULE               ,
+										PSM_MODULE              ,
+								 
+										TX_MODULE_TRIGGER       ,
+										BB_MODULE_TRIGGER       ,
+										PA_MODULE_TRIGGER       ,
+										PSM_MODULE_TRIGGER      ,
+								 
+										TX_MODULE_BITE          ,	
+										BB_MODULE_BITE          ,											
+										PA_RUN_TIME             ,	
+										PA_BITE                 , 			
+
+										PSM_RUN_TIME            ,
+										PSM_BITE                ,
+                          		        MS_FLAG                 ,
+										EOW_FLAG                ,
+										ODU_STATUS_FLAG	      ,
+										
+										ODU_BITE_FLAG           ,
+										FP_TX_ON_OFF_FLAG       ,
+										FP_TDD_FLAG             ,
+										ODU_NORMAL_STD_BY       ,
+										LOOP_BACK_RED_ON        ,
+										LOOP_BACK_RED_OFF       ,	
+										LOOP_BACK_BB_ON         , 	
+										LOOP_BACK_BB_OFF        ,
+										LOOP_BACK_SM_ON         ,	
+										LOOP_BACK_SM_OFF        ;	
+	
+			reg 	[07:00]    		REMOTE_ID				   ;			
+			reg 	[07:00]    		CHANNEL_NO              ;			
+output   reg 	[07:00]    		MODE               		;
+(*KEEP="TRUE"*)
+output   reg 	[15:00]    		TX_FREQ_WORD       		;
+(*KEEP="TRUE"*)
+output   reg 	[15:00]    		RX_FREQ_WORD       		;
+output   reg 	[07:00]    		RX_FREQ_VALUE          		;
+			reg 	[07:00]    		TX_POWER           		;			
+			reg 	[07:00]    		FEC_ON_OFF         		;
+			reg 	[07:00]    		ENCRYPT_ON_OFF     		;
+			reg 	[07:00]    		SLOT_ASSIGNMENT    		;	
+			reg 	[95:00] 			NMS_IP_ADDR        		;
+(*KEEP="TRUE"*)			
+         reg   [95:00]        BYTE_24                 ;			
+			reg 	[95:00] 			TRAFFIC_IP_ADDR    		;	
+			reg 	[07:00] 			BEAM_CONFIG        		;	
+			
+			reg      				REMOTES_ACTIVATED		   ,
+										CP_NMS_IP				   ,
+										CP_TRAFFIC_IP			   ,
+										CHANNEL_NO_ID			   ,
+										FEC_ON_OFF_ID		      ,
+										ENCRYPTION_ON_OFF_ID	   ,
+										SLOT_ASSIGN_ID			   ;
+
+			reg   [03:00]        MASTER_SLAVE            ;
+
+			reg 	[04:00]        cnt_TX_module           ;
+			reg 	[17:00]        TX_MODULE_DATA          ;
+			wire	[55:00]        PA_MODULE_DATA	         ;
+			wire	[127:00]       BB_MODULE_DATA	         ;
+         reg                  TX_EMPTY                ,
+			                     BB_TX_EMPTY             ;
+         reg   [07:00]        TX_REG         		   ,
+                              BB_TX_REG               ;			
+         reg   [04:00]        WORD_CNT_TX_BYTE		   ,
+			                     BB_WORD_CNT_TX_BYTE     ;
+			reg   [03:00]        UART_TX_CNT         	   ,
+			                     BB_UART_TX_CNT          ;
+										
+        	wire  [15:00] 			CHK_SUM_DATA_LINK_STAT	;
+			wire  [15:00] 			CHK_SUM_DATA_BEAM_LEARN	;			
+			wire 	[07:00] 			CHECK_SUM_RETURN_LINK_STAT     ;
+			wire  [07:00] 			CHECK_SUM_RETURN_BEAM_LEARN	 ;
+			 
+			reg 						LINK_STAT 					;															
+			reg 						COMMAND_FRAME_LINK 		;	
+			reg 						BEAM_LEARN	 				;																
+			reg 						COMMAND_BEAM_LEARN 		;	
+			
+			reg 						AUTO_BEAM_FLAG				;
+			reg 						MANUAL_BEAM_FLAG			;
+			  													
+			reg 						AUTO_BEAM_FLAG_ACK		;
+			reg 						MANUAL_BEAM_FLAG_ACK		;
+	
+			reg 	[07:00] 			check_beam_config			;
+parameter 							RAM_WIDTH 		= 8		;
+parameter		 					RAM_ADDR_BITS 	= 8		;
+
+			reg [RAM_WIDTH-1:0] NEW_BEAM_LEARN [(RAM_ADDR_BITS)-1:0];
+   
+			reg  [47:00]         NEW_BEAM_LEARN_         ;
+			
+(*KEEP="TRUE"*)
+			reg						BB_DATAIN_LPBK		=  1'b 0;
+(*KEEP="TRUE"*)
+			reg						BB_DIG_MOD_LPBK	=  1'b 0;
+(*KEEP="TRUE"*)
+			reg						BB_ANA_DATA_LPBK	=  1'b 0;
+			
+(*KEEP="TRUE"*)
+        reg       [07:00]            HOPSET_TX            ,
+                                     HOPSET_RX            ;
+
+												 
+		 reg          [11:00]          w_addr              ,
+		                               r_addr_buf_1        ,
+												 r_addr_buf_2        ,
+		                               r_addr              ;
+(*keep="true"*)												 
+		 reg          [07:00]          data_in_hoptable    ;
+(*keep="true"*)		 
+		 wire         [07:00]          data_out_hoptable   ;	
+
+		 reg   signed [23:00]          POLY_BYTE_24_a      , 
+		                               POLY_BYTE_24_b      , 
+												 POLY_BYTE_24_c      ;
+        wire data_present_buf_2;
+       /*-------------------------------------------------------------------------------------------------------*/	
+assign 		CHKNG            = 	PA_MODULE_TRIGGER    ;
+//assign  		RX_FREQ_VALUE_ACTUAL =   RX_FREQ_VALUE            ;
+
+assign      DATA_LPBK_ON_OFF 		=  BB_DATAIN_LPBK		;
+assign      DIG_MOD_LPBK_ON_OFF 	=  BB_DIG_MOD_LPBK	;	//BB_DIG_MOD_LPBK  	;
+assign      ANLG_MOD_LPBK_ON_OFF	=  BB_ANA_DATA_LPBK	;	//BB_ANA_DATA_LPBK  ;    				
+
+         /*-------------------------------------------------------------------------------------------------------*/		
+UART_RECEIVE					URECIVEUART(  	
+														.clk(clk                       			), 
+														.reset(reset                   			), 
+														.DATA_IN(DATA_IN             	 			), 
+														.data_out(data_out             			),
+														.data_present_buf_2(data_present_buf_2 )   												
+													);
+         /*-------------------------------------------------------------------------------------------------------*/					
+always @ (negedge data_present_buf_2)
+begin 
+	  if (reset == 0)
+		  begin 
+																						frame_length 			<= 	0 												  ;  
+																						LENGTH 					<= 	0 												  ;  
+																						COMMAND_FRAME        <=    0                                     ;
+																						STORE_DATA_FRAME     <=    0                                     ;
+																						POWER_ON_SETTINGS_FRAME <= 0                        			     ;
+																						HOP_TABLE_FRAME      <=    0                                     ;
+
+																						RUN_TX_MODULE_BITE   <=    0                                     ;
+																						RUN_BITE             <=    0                                     ;
+																						BB_RUN_TIME          <=    0                                     ;
+																						BB_BITE              <=    0                                     ;
+																						
+                                                                  FREQ_WORD_TRIGGER	   <=    1                                     ;																						
+																						
+																						TX_MODULE            <=    0                                     ;
+																						BB_MODULE            <=    0                                     ;
+																						PA_MODULE            <=    0                                     ;
+																						PSM_MODULE           <=    0                                     ;
+																						
+																						TX_MODULE_TRIGGER    <=    0                                     ;
+																						PA_MODULE_TRIGGER    <=    0                                     ;
+																						PSM_MODULE_TRIGGER   <=    0                                     ;
+																						TX_MODULE_BITE       <=    0                                     ;
+																						BB_MODULE_BITE       <=    0                                     ;										
+																						PA_RUN_TIME          <=    0                                     ;
+																						PA_BITE              <=    0                                     ;		
+																						PSM_RUN_TIME         <=    0                                     ;
+																						PSM_BITE             <=    0                                     ;
+
+																						LOOP_BACK_RED_ON     <=    0                                     ;
+																						LOOP_BACK_RED_OFF    <=    0                                     ;
+																						LOOP_BACK_BB_ON      <=    0                                     ;
+																						LOOP_BACK_BB_OFF     <=    0                                     ;
+																						LOOP_BACK_SM_ON      <=    0                                     ;
+																						LOOP_BACK_SM_OFF     <=    0                                     ;
+																						
+																						MS_FLAG              <=    0                                     ;
+																						AUTO_BEAM_FLAG       <=    0                                     ;
+																						MANUAL_BEAM_FLAG     <=    0                                     ;
+																						EOW_FLAG             <=    0                                     ;
+                                                                  ODU_STATUS_FLAG	   <=    0                                     ;	
+																						ODU_BITE_FLAG        <=    0                                     ;																		
+																						
+																						CHECK_SUM            <=    0                                     ;
+																						CHECK_SUM            <=    0                                     ;
+																						RX_FREQ_TRIGGER          <=    1                                     ;																						
+																						
+//																						BB_DATAIN_LPBK			<=    0	;
+//																						BB_DIG_MOD_LPBK		<=    0	;
+//																						BB_ANA_DATA_LPBK		<=    0	;
+																						
+																						w_addr                <= 12'd 4095 ;
+																						r_addr_buf_1            <=      0    ;
+																						r_addr                <=      0    ;
+		  end
+	else       
+			begin				  
+		 /*-------------------------------------------------/ PREAMBLE /-----------------*/											
+               if (data_out == 8'h 55 && frame_length  == 0)                     
+					   begin 
+																						frame_length 			<= 	frame_length + 1                      ;
+																						CHECK_SUM            <=    0                                     ;
+																						CHECK_SUM_ACK        <=    0                                     ;
+																						CHECK_SUM_RETURN     <=    0                                     ;
+																						CHECK_SUM_DATA       <=    0                                     ;
+																						LENGTH_RETURN        <=    0                                     ;
+																						
+																						POWER_RUN            <=    0                                     ;
+																						POWER_START          <=    0                                     ;										
+																						RX_FREQ_TRIGGER          <=    1                                     ;
+																					
+																						ACK_FRAME_TRIGGER    <= 	0                                     ;
+																						NO_ACK_FRAME_TRIGGER <= 	0                                     ;
+
+                                                                  FREQ_WORD_TRIGGER	   <=    1                                     ;																					
+																						
+																						COMMAND_FRAME_TX		<=    0                                     ;
+																						COMMAND_FRAME_BB		<=    0                                     ;
+																						COMMAND_FRAME_PA		<=    0                                     ;	
+																						COMMAND_FRAME_PSM		<=    0                                     ;										
+																						
+																						CHECK_READY_FRAME    <=    0                                     ;										
+																						COMMAND_FRAME        <=    0                                     ;
+																						STORE_DATA_FRAME     <=    0                                     ;
+																						POWER_ON_SETTINGS_FRAME <= 0                         				  ;
+																						HOP_TABLE_FRAME      <=    0                                     ;
+
+																						RUN_TX_MODULE_BITE   <=    0                                     ;
+																						RUN_BITE             <=    0                                     ;
+																						BB_RUN_TIME          <=    0                                     ;
+																						BB_BITE              <=    0                                     ;
+																						
+																						TX_MODULE            <=    0                                     ;
+																						BB_MODULE            <=    0                                     ;
+																						PA_MODULE            <=    0                                     ;
+																						PSM_MODULE           <=    0                                     ;
+																						
+																						TX_MODULE_TRIGGER    <=    0                                     ;
+																						BB_MODULE_TRIGGER    <=    0                                     ;																						
+																						PA_MODULE_TRIGGER    <=    0                                     ;
+																						PSM_MODULE_TRIGGER   <=    0                                     ;										
+																					// TX_MODULE_BITE       <=    0                                     ;
+																						PA_RUN_TIME          <=    0                                     ;
+																						PA_BITE              <=    0                                     ;		
+
+																						REMOTE_ID  				<=    0                                     ;				
+																						REMOTES_ACTIVATED		<=    0                                     ;		
+																						CP_NMS_IP 				<=    0                                     ;		
+																						CP_TRAFFIC_IP 			<=    0                                     ;		
+																						CHANNEL_NO_ID 			<=    0                                     ;			
+																						FEC_ON_OFF_ID 			<=    0                                     ;		
+																						ENCRYPTION_ON_OFF_ID	<=    0                                     ;		
+																						SLOT_ASSIGN_ID 		<=    0                                     ;				
+																						MS_FLAG              <=    0                                     ;
+																						EOW_FLAG             <=    0                                     ;
+                                                                  ODU_STATUS_FLAG	   <=    0                                     ;	
+																						ODU_BITE_FLAG        <=    0                                     ;																		 
+																					
+																						PSM_RUN_TIME         <=    0                                     ;
+																						PSM_BITE             <=    0                                     ;
+
+																						LOOP_BACK_RED_ON     <=    0                                     ;
+																						LOOP_BACK_RED_OFF    <=    0                                     ;
+																						LOOP_BACK_BB_ON      <=    0                                     ;
+																						LOOP_BACK_BB_OFF     <=    0                                     ;
+																						LOOP_BACK_SM_ON      <=    0                                     ;
+																						LOOP_BACK_SM_OFF     <=    0                                     ;																						
+																						LINK_STAT				<=    0                                     ;																
+																						COMMAND_FRAME_LINK	<=    0                                     ;												
+					                                                   COMMAND_BEAM_LEARN   <=    0                                     ;
+																						BEAM_LEARN           <=    0                                     ;
+																						AUTO_BEAM_FLAG       <=    0                                     ;
+																						MANUAL_BEAM_FLAG     <=    0                                     ;
+																						AUTO_BEAM_FLAG_ACK   <=    0                                     ;
+																						MANUAL_BEAM_FLAG_ACK <=    0                                     ;
+					 
+																						
+//																						BB_DATAIN_LPBK			<=    0	;
+//																						BB_DIG_MOD_LPBK		<=    0	;
+//																						BB_ANA_DATA_LPBK		<=    0	;
+
+																						w_addr                <= 12'd 4095 ;
+																						r_addr_buf_1            <=      0    ;
+																						r_addr                <=      0    ;																						
+					 end
+         else  if (data_out != 8'h 55 &&  frame_length  == 0 ) 	                
+		  			   begin
+																						frame_length 			<= 	0                                     ;						
+					   end						
+		 /*-------------------------------------------------/ PROTOCOL VERSION /-----------------*/					 
+		   else  if (data_out == 8'h 10 && frame_length  == 1 )                     
+				      begin
+																						frame_length 			<= 	frame_length + 1                      ;
+																						CHECK_SUM            <=    0                                     ;										
+					   end	
+         else  if (data_out != 8'h 10 && frame_length  == 1 ) 	
+		  			   begin 
+																						frame_length 			<= 	0                                     ;
+					   end
+		 /*-------------------------------------------------/ SOURCE ID  DESTINATION ID /-----------------*/					 
+         else  if (frame_length  == 2 || frame_length == 3 )                     
+					   begin
+																						frame_length 			<= 	frame_length + 1 					        ;
+								   if (frame_length == 2)
+								      begin
+																						SOURCE_ID         	<= 	data_out                              ;
+																						CHECK_SUM            <=    CHECK_SUM    + data_out               ;
+																						CHECK_SUM_ACK        <=    CHECK_SUM_ACK+ data_out               ;
+																						CHECK_SUM_RETURN     <=    CHECK_SUM_RETURN + data_out           ;
+                              end										
+							else
+								      begin
+																						DESTINATION_ID    	<= 	data_out                              ;							 
+																						CHECK_SUM            <=    CHECK_SUM    + data_out               ;
+																						CHECK_SUM_ACK        <=    CHECK_SUM_ACK+ data_out               ;
+																						CHECK_SUM_RETURN     <=    CHECK_SUM_RETURN + data_out           ;												
+                              end										
+					   end
+		 /*-------------------------------------------------/ LENGTH (2) BYTES /---------------------------*/					 
+		   else  if (frame_length  == 4 || frame_length == 5 )                     
+					   begin
+																						frame_length 			<= 	frame_length + 1 						     ;
+								   if (frame_length == 4)
+										begin
+																						LENGTH[15:08] 		   <= 	data_out                              ;
+																						CHECK_SUM            <=    CHECK_SUM        + data_out           ;
+																						CHECK_SUM_ACK        <=    CHECK_SUM_ACK    +  8'h 00            ;																							  
+										end
+						   else
+										begin
+																						LENGTH[07:00] 			<= 	data_out          		              ;
+																						CHECK_SUM            <=    CHECK_SUM        + data_out           ;
+																						CHECK_SUM_ACK        <=    CHECK_SUM_ACK    + 8'h 01             ;																							  
+                              end											  															
+					   end	
+		 /*-------------------------------------------------/ FUNCTION  /------------------------------------*/						 
+		   else  if (frame_length  == 6)                                                  
+		            begin					 
+																						frame_length 			<= 	frame_length     + 1 			  		  ;
+																						CHECK_SUM            <=    CHECK_SUM        + data_out           ;
+																					
+																						CHECK_SUM_ACK        <=    CHECK_SUM_ACK    + 8'h AA             ;
+																						CHECK_SUM_RETURN     <=    CHECK_SUM_RETURN + 8'h A4             ;
+												
+																						FUNCTION             <=    data_out                              ;												
+															
+									if (data_out == 8'h A1)
+																						CHECK_READY_FRAME    <=   	1                        				  ;
+							else  if (data_out == 8'h A2)
+																						STORE_DATA_FRAME     <=    1                        				  ;
+							else  if (data_out == 8'h A3)
+																						COMMAND_FRAME        <=    1                        				  ;
+//							else  if (data_out == 8'h A4)
+//																						COMMAND_FRAME        <=    1                        				  ;
+//							else  if (data_out == 8'h A5)
+//																						COMMAND_FRAME        <=    1                        				  ;
+//							else  if (data_out == 8'h A6)
+//																						COMMAND_FRAME        <=    1                        				  ;
+							else 
+                                                                  frame_length         <=    0                                     ; 									
+					   end
+		 /*-------------------------------------------------/  CHECK READY FRAME  /---------------------------*/						 
+		   else  if (CHECK_READY_FRAME == 1)                                                 
+		            begin					 
+									if (frame_length  == 7)
+										begin
+																						frame_length    	  	 <=    0                                    ;
+																						CHECK_SUM           	 <=    CHECK_SUM                            ;	
+													if (CHECK_SUM == 	data_out)
+													begin
+																						ACK_FRAME_TRIGGER   	 <=    1                                    ;
+													end
+											else
+																						NO_ACK_FRAME_TRIGGER	 <=    1                                    ;												
+										end																						
+					   end
+		 /*-----------------------------------------------/  RESERVED(4 BYTES) /------------------------------*/								 
+		   else  if (frame_length  >= 7 &&  frame_length  <= 10)         		  
+		            begin					 
+																						frame_length 		    <= 	frame_length      + 1 			        ;
+																						CHECK_SUM             <=   CHECK_SUM         + data_out          ;
+												
+																						CHECK_SUM_RETURN      <=   CHECK_SUM_RETURN  + data_out          ;	
+																						CHECK_SUM_DATA			 <=   CHECK_SUM_DATA    + data_out          ;												
+										 
+					   end					 
+		 /*----------------------------------------------/  COMMAND FRAME /-------------------------------------*/					 
+         else  if (COMMAND_FRAME == 1)
+                  begin 
+									if (frame_length  == 11)                                           
+										begin					 
+																						frame_length 			 <= 	   frame_length      +  1 			     ;
+																						CHECK_SUM             <=      CHECK_SUM         +  data_out      ;															
+																						DATA_TYPE             <= 	   data_out                      	  ;
+																						CHECK_SUM_RETURN   	 <=   	CHECK_SUM_RETURN  +  data_out      ;
+																						CHECK_SUM_DATA		 	 <=   	CHECK_SUM_DATA    +  data_out      ;																										
+												   case(data_out)              
+															8'h 81 :             // TX MODULE 
+																		begin
+																						TX_MODULE             <=   1          	               			  ;
+																						TX_MODULE_TRIGGER     <=   1          	               			  ;
+																						
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0A     	               			  ;
+																		end							
+															8'h 82 :
+																		begin												 
+																						TX_MODULE_BITE        <=   1          	               			  ;
+																						TX_MODULE_TRIGGER     <=   1          	               			  ;
+																						
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0C     					   			  ;
+																		end	
+														   8'h 83 :				 //command frame for algorithm registers
+																		begin		
+																						BB_MODULE             <=   1          	               			  ;																		
+																						BB_MODULE_BITE        <=   1          	               			  ;
+																						BB_MODULE_TRIGGER     <=   1          	               			  ;
+																						
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 18     					   			  ;
+																		end																			
+															8'h 84 :           //command frame for link status
+																		begin												 
+																						LINK_STAT             <=   1          	               			  ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0E                                ;        	        
+																						
+		
+																		end				
+															8'h 87 :          //command frame for baseband debug counters reset
+																		begin												 
+																						BEAM_LEARN            <=   1          	               			  ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0E                                ;        	        
+																						
+		
+																		end				
+////////////////////////////////					LOOPBACKS
+															8'h A1 :             // PSM MODULE 
+																		begin	
+																						PSM_MODULE            <=   1                         			     ;	
+																						PSM_MODULE_TRIGGER    <=   1                         			     ;	
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               		     ;
+																						LENGTH_RETURN[07:0]   <=   8'h 14     	               		     ;	
+																						BB_DATAIN_LPBK			 <= 	1	;
+																		end		
+															8'h A2 :
+																		begin		
+																						PSM_MODULE            <=   1                         			  	  ;	
+																						PSM_MODULE_TRIGGER    <=   1                         			     ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               		     ;
+																						LENGTH_RETURN[07:0]   <=   8'h 14     	               		     ;																								
+																						BB_DATAIN_LPBK			 <= 	0	;
+																		end
+															8'h A3 :
+																		begin	
+																						PSM_MODULE            <=   1                         			     ;	
+																						PSM_MODULE_TRIGGER    <=   1                         			     ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               		     ;
+																						LENGTH_RETURN[07:0]   <=   8'h 14     	               		     ;																							
+																						BB_DIG_MOD_LPBK		 <= 	1	;
+																		end																						 
+															8'h A4 :             // PSM MODULE 
+																		begin	
+																						PSM_MODULE            <=   1                         			     ;	
+																						PSM_MODULE_TRIGGER    <=   1                         			     ;	
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               		     ;
+																						LENGTH_RETURN[07:0]   <=   8'h 14     	               		     ;	 																					
+																						BB_DIG_MOD_LPBK		 <= 	0	;
+																		end		
+															8'h A5 :
+																		begin		
+																						PSM_MODULE            <=   1                         			  	  ;	
+																						PSM_MODULE_TRIGGER    <=   1                         			     ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               		     ;
+																						LENGTH_RETURN[07:0]   <=   8'h 14     	               		     ;																								
+																						BB_ANA_DATA_LPBK		 <= 	1	;
+																		end
+															8'h A6 :
+																		begin	
+																						PSM_MODULE            <=   1                         			     ;	
+																						PSM_MODULE_TRIGGER    <=   1                         			     ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               		     ;
+																						LENGTH_RETURN[07:0]   <=   8'h 14     	               		     ;																							
+																						BB_ANA_DATA_LPBK		 <= 	0	;
+																		end																						 
+////////////////////////////////					LOOPBACKS
+															8'h 91 :             // PA MODULE 
+																		begin	
+																						PA_MODULE             <=   1                          			  ;	
+																						PA_MODULE_TRIGGER     <=   1                          			  ;
+																						
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0F     	               			  ;																											
+																		end
+															8'h 92 :
+																		begin		
+																						PA_MODULE				 <=	1                          			  ;	
+																						PA_MODULE_TRIGGER     <=   1                          			  ;	
+																						
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0F     	               			  ;																											
+																		end
+															8'h 93 :
+																		begin	
+																						PA_MODULE				 <=	1                          			  ;																							
+																						PA_MODULE_TRIGGER     <=   1                          			  ;	
+																						
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 0F     	               			  ;																											
+																		end																						
+												         8'h B0 :             
+																		begin	
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=   4'd0                          		  ;
+																		end
+															8'h B1 :
+																		begin		
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=  4'd1                          			  ;
+																		end
+															8'h B2 :
+																		begin		
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=   4'd2                          		  ;
+																		end
+															8'h B3 :
+																		begin		
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=   4'd3                          		  ;
+																		end
+															8'h B4 :
+																		begin		
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=   4'd4                          		  ;
+																		end
+															8'h B5 :
+																		begin		
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=   4'd5                          		  ;
+																		end
+															8'h B6 :
+																		begin		
+																						MS_FLAG               <=   1                          			  ;																								
+																						MASTER_SLAVE          <=   4'd6                          		  ;
+																		end	
+															8'h 85 :
+																		begin		
+																				   	AUTO_BEAM_FLAG        <=   1                          			  ;																										
+																						AUTO_BEAM_FLAG_ACK    <=   1                          			  ;		                   			  
+																		end	
+														  8'h 86 :
+																		begin		
+																						MANUAL_BEAM_FLAG      <=   1                                     ;																								
+																						MANUAL_BEAM_FLAG_ACK  <=   1                                     ;
+																		end			
+															8'h C0 :  	
+															         begin       // EOW
+																						EOW_FLAG              <=	1                          			  ;																					
+																		end												
+															8'h C2 :  	
+																		begin
+																						EOW_FLAG              <=	1                          			  ;																					
+																		end
+															8'h C4 :  	
+																		begin
+																						EOW_FLAG              <=	1                          			  ;																					
+																		end
+															8'h C6 :  	
+																		begin
+																						EOW_FLAG              <=	1                          			  ;																					
+																		end
+															8'h C8 :  	
+																		begin
+																						EOW_FLAG              <=	1                          			  ;																					
+																		end
+															8'h CA :  	
+																		begin
+																						EOW_FLAG              <=	1          			         			  ;																					
+																		end
+															8'h CC :  	
+																		begin
+																						EOW_FLAG              <=	1          			         			  ;																					
+																		end
+															8'h 97 :
+																		begin
+																						ODU_STATUS_FLAG       <=	1          			         		     ;																					
+																		end		
+															8'h 98 :
+																		begin
+																						ODU_BITE_FLAG         <=	1          			         			  ;
+																						LENGTH_RETURN[15:8]   <=   8'h 00     	               			  ;
+																						LENGTH_RETURN[07:0]   <=   8'h 10     	               			  ;																						
+																		end
+															8'h A9 :
+																		begin
+																						FP_TX_ON_OFF_FLAG     <=	0          			         			  ;
+                                                                  FP_TDD_FLAG           <=   0                                     ;																						
+																		end	
+															8'h AA :
+																		begin
+																						FP_TX_ON_OFF_FLAG     <=	1          			         			  ;
+                                                                  FP_TDD_FLAG           <=   0                                     ;																							
+																		end	
+															8'h AB :
+																		begin
+																						FP_TDD_FLAG           <=	1          			         			  ;																					
+																		end		
+															8'h D0 :
+																		begin
+																						ODU_NORMAL_STD_BY     <=	1          			         			  ;																					
+																		end	
+															8'h D1 :
+																		begin
+																						ODU_NORMAL_STD_BY      <=	0          			         			  ;																					
+																		end																				
+													endcase																																		 													 
+									   end	
+		 /*----------------------------------------------/              /-------------------------------------*/											
+							else  if (frame_length  >= 12 && frame_length  <= 13)
+									   begin
+																						frame_length 		    <=   frame_length     +  1 				     ;
+																						CHECK_SUM             <=   CHECK_SUM        +  data_out          ;
+															
+                                          if (frame_length == 12)
+																						CHECK_SUM_RETURN      <=   CHECK_SUM_RETURN + LENGTH_RETURN[15:8]; 
+												else
+																						CHECK_SUM_RETURN      <=   CHECK_SUM_RETURN + LENGTH_RETURN[07:0];  
+  																
+									   end
+		 /*----------------------------------------------/              /-------------------------------------*/											
+							else  if (frame_length  == 14)
+									   begin
+																						frame_length    	 	 <=   0                       	           ;																									
+																						CHECK_SUM          	 <=   CHECK_SUM                             ;
+																 
+													   if (CHECK_SUM == data_out && TX_MODULE == 1)
+															begin
+																						COMMAND_FRAME_TX	 	 <=   1                                     ;
+																						TX_MODULE_TRIGGER  	 <=   0                                     ;
+															end	
+												else  if (CHECK_SUM == data_out && BB_MODULE == 1)
+															begin
+																						COMMAND_FRAME_BB   	 <=   1                                     ;
+																						BB_MODULE_TRIGGER  	 <=   0                                     ;
+															end															
+												else  if (CHECK_SUM == data_out && PA_MODULE == 1)
+															begin
+																						COMMAND_FRAME_PA   	 <=   1                                     ;
+																						PA_MODULE_TRIGGER  	 <=   0                                     ;
+															end
+												else  if (CHECK_SUM == data_out && PSM_MODULE == 1)
+															begin
+																						COMMAND_FRAME_PSM  	 <=   1                                     ;
+																						PSM_MODULE_TRIGGER 	 <=   0                                     ;
+															end																
+								            else  if (CHECK_SUM == data_out && LINK_STAT == 1)
+															begin
+																						COMMAND_FRAME_LINK 	 <=   1                                     ;                                
+															end																
+												 else  if (CHECK_SUM == data_out && BEAM_LEARN == 1)
+															begin
+																						COMMAND_BEAM_LEARN 	 <=   1                                     ;			                                
+															end	
+
+													   if (CHECK_SUM == data_out && MS_FLAG  == 1) 
+															begin
+																						ACK_FRAME_TRIGGER     <=   1                                     ;
+															end
+												else
+															begin																	 
+																			if  (CHECK_SUM == data_out && AUTO_BEAM_FLAG_ACK  == 1) 
+																				  begin
+																								ACK_FRAME_TRIGGER     <=   1                               ;
+																				  end
+																	else  if  (CHECK_SUM == data_out && MANUAL_BEAM_FLAG_ACK  == 1) 
+																				  begin
+																								ACK_FRAME_TRIGGER     <=   1                               ;
+																				  end
+																	else  if  (CHECK_SUM == data_out && EOW_FLAG  == 1) 
+																				  begin
+																								ACK_FRAME_TRIGGER     <=   1                               ;
+																				  end
+																	else
+																								NO_ACK_FRAME_TRIGGER  <=   1                               ;
+															end							
+										end										
+						end	
+		 /*-------------------------------------------------/  STORE DATA FRAME /--------------------------------*/						 
+         else  if (STORE_DATA_FRAME == 1)              
+                  begin 		         
+																										  			
+									if (frame_length  == 11)                                           
+										begin	
+																						frame_length 		<=   frame_length      +  1 				        ;
+																						CHECK_SUM         <=   CHECK_SUM         +  data_out             ;
+																						
+														
+														if (data_out == 8'h B1)
+																						POWER_ON_SETTINGS_FRAME	<=   1                                   ;
+												else	if (data_out == 8'h B2)
+																						HOP_TABLE_FRAME       	<=   1                                   ;																						
+													else					                                      //  NEWLY ADDED
+																						frame_length    	      <=   0                                   ;																									
+										end
+										
+									if (HOP_TABLE_FRAME  == 1)                                           
+							         begin		
+										
+												if (frame_length >= 12 && frame_length  <= 143)  // 12 51
+													begin 	
+																						         frame_length    <=   frame_length +  1 		  ;
+																						         CHECK_SUM       <=   CHECK_SUM    +  data_out  ;
+																									
+																									
+																									w_addr          <=  w_addr + 1'b 1                ;
+																									data_in_hoptable<=  data_out                      ;
+																									
+																									r_addr_buf_1      <=  r_addr_buf_1 + 1'b 1            ;
+																									r_addr_buf_2      <=  r_addr_buf_1                    ;
+																									r_addr            <=  r_addr_buf_2                  ;
+																																															
+																									
+///****====== TX_FREQ  =======****/
+//																case(frame_length)
+//                                                        12         :    	HOPSET_TX					   <= 	data_out            ;
+//																		  13         :       HOPSET_TX_FREQ_0[15:08]    <= 	data_out            ;
+//																		  14         :       HOPSET_TX_FREQ_0[07:00]    <= 	data_out            ;	
+//																		  15         :       HOPSET_TX_FREQ_1[15:08]    <= 	data_out            ;
+//																		  16         :       HOPSET_TX_FREQ_1[07:00]    <= 	data_out            ;	
+//																		  17         :       HOPSET_TX_FREQ_2[15:08]    <= 	data_out            ;
+//																		  18         :       HOPSET_TX_FREQ_2[07:00]    <= 	data_out            ;
+//																		  19         :       HOPSET_TX_FREQ_3[15:08]    <= 	data_out            ;
+//																		  20         :       HOPSET_TX_FREQ_3[07:00]    <= 	data_out            ;
+//																		  21         :       HOPSET_TX_FREQ_4[15:08]    <= 	data_out            ;
+//																		  22         :       HOPSET_TX_FREQ_4[07:00]    <= 	data_out            ;
+//																		  23         :       HOPSET_TX_FREQ_5[15:08]    <= 	data_out            ;
+//																		  24         :       HOPSET_TX_FREQ_5[07:00]    <= 	data_out            ;
+//																		  25         :       HOPSET_TX_FREQ_6[15:08]    <= 	data_out            ;
+//																		  26         :       HOPSET_TX_FREQ_6[07:00]    <= 	data_out            ;
+//																		  27         :       HOPSET_TX_FREQ_7[15:08]    <= 	data_out            ;
+//																		  28         :       HOPSET_TX_FREQ_7[07:00]    <= 	data_out            ;
+//																		  29         :       HOPSET_TX_FREQ_8[15:08]    <= 	data_out            ;
+//																		  30         :       HOPSET_TX_FREQ_8[07:00]    <= 	data_out            ;
+//                                                        31         :       HOPSET_TX_FREQ_9[15:08]    <= 	data_out            ;
+//																		  32         :       HOPSET_TX_FREQ_9[07:00]    <= 	data_out            ;
+//																		  33         :       HOPSET_TX_FREQ_10[15:08]   <= 	data_out            ;
+//																		  34         :       HOPSET_TX_FREQ_10[07:00]   <= 	data_out            ;
+//																		  35         :       HOPSET_TX_FREQ_11[15:08]   <= 	data_out            ;
+//																		  36         :       HOPSET_TX_FREQ_11[07:00]   <= 	data_out            ;
+//																		  37         :       HOPSET_TX_FREQ_12[15:08]   <= 	data_out            ;
+//																		  38         :       HOPSET_TX_FREQ_12[07:00]   <= 	data_out            ;
+//																		  39         :       HOPSET_TX_FREQ_13[15:08]   <= 	data_out            ;
+//																		  40         :       HOPSET_TX_FREQ_13[07:00]   <= 	data_out            ;	
+//                                                        41         :       HOPSET_TX_FREQ_14[15:08]   <= 	data_out            ;
+//																		  42         :       HOPSET_TX_FREQ_14[07:00]   <= 	data_out            ;
+//																		  43         :       HOPSET_TX_FREQ_15[15:08]   <= 	data_out            ;
+//																		  44         :       HOPSET_TX_FREQ_15[07:00]   <= 	data_out            ;
+//																		  45         :       HOPSET_TX_FREQ_16[15:08]   <= 	data_out            ;
+//																		  46         :       HOPSET_TX_FREQ_16[07:00]   <= 	data_out            ;
+//																		  47         :       HOPSET_TX_FREQ_17[15:08]   <= 	data_out            ;
+//																		  48         :       HOPSET_TX_FREQ_17[07:00]   <= 	data_out            ;
+//																		  49         :       HOPSET_TX_FREQ_18[15:08]   <= 	data_out            ;
+//																		  50         :       HOPSET_TX_FREQ_18[07:00]   <= 	data_out            ;
+//                                                        51         :       HOPSET_TX_FREQ_19[15:08]   <= 	data_out            ;
+//																		  52         :       HOPSET_TX_FREQ_19[07:00]   <= 	data_out            ;
+//																		  53         :       HOPSET_TX_FREQ_20[15:08]   <= 	data_out            ;
+//																		  54         :       HOPSET_TX_FREQ_20[07:00]   <= 	data_out            ;
+//																		  55         :       HOPSET_TX_FREQ_21[15:08]   <= 	data_out            ;
+//																		  56         :       HOPSET_TX_FREQ_21[07:00]   <= 	data_out            ;
+//																		  57         :       HOPSET_TX_FREQ_22[15:08]   <= 	data_out            ;
+//																		  58         :       HOPSET_TX_FREQ_22[07:00]   <= 	data_out            ;
+//																		  59         :       HOPSET_TX_FREQ_23[15:08]   <= 	data_out            ;
+//																		  60         :       HOPSET_TX_FREQ_23[07:00]   <= 	data_out            ;
+//                                                        61         :       HOPSET_TX_FREQ_24[15:08]   <= 	data_out            ;
+//																		  62         :       HOPSET_TX_FREQ_24[07:00]   <= 	data_out            ;
+//																		  63         :       HOPSET_TX_FREQ_25[15:08]   <= 	data_out            ;
+//																		  64         :       HOPSET_TX_FREQ_25[07:00]   <= 	data_out            ;
+//																		  65         :       HOPSET_TX_FREQ_26[15:08]   <= 	data_out            ;
+//																		  66         :       HOPSET_TX_FREQ_26[07:00]   <= 	data_out            ;
+//																		  67         :       HOPSET_TX_FREQ_27[15:08]   <= 	data_out            ;
+//																		  68         :       HOPSET_TX_FREQ_27[07:00]   <= 	data_out            ;
+//																		  69         :       HOPSET_TX_FREQ_28[15:08]   <= 	data_out            ;
+//																		  70         :       HOPSET_TX_FREQ_28[07:00]   <= 	data_out            ;
+//                                                        71         :       HOPSET_TX_FREQ_29[15:08]   <= 	data_out            ;
+//																		  72         :       HOPSET_TX_FREQ_29[07:00]   <= 	data_out            ;
+//																		  73         :       HOPSET_TX_FREQ_30[15:08]   <= 	data_out            ;
+//																		  74         :       HOPSET_TX_FREQ_30[07:00]   <= 	data_out            ;
+//																		  75         :       HOPSET_TX_FREQ_31[15:08]   <= 	data_out            ;
+//																		  76         :       HOPSET_TX_FREQ_31[07:00]   <= 	data_out            ;
+																		  
+///****====== RX_FREQ  =======****/		  
+//                                                         77          :       HOPSET_RX						  <= 	data_out            ;    
+//																			78          :       HOPSET_RX_FREQ_0[15:08]    <= 	data_out            ;
+//																			79          :       HOPSET_RX_FREQ_0[07:00]    <= 	data_out            ;	
+//																			80          :       HOPSET_RX_FREQ_1[15:08]    <= 	data_out            ;
+//																			81          :       HOPSET_RX_FREQ_1[07:00]    <= 	data_out            ;	
+//																			82          :       HOPSET_RX_FREQ_2[15:08]    <= 	data_out            ;
+//																			83          :       HOPSET_RX_FREQ_2[07:00]    <= 	data_out            ;
+//																			84          :       HOPSET_RX_FREQ_3[15:08]    <= 	data_out            ;
+//																			85          :       HOPSET_RX_FREQ_3[07:00]    <= 	data_out            ;
+//																			86          :       HOPSET_RX_FREQ_4[15:08]    <= 	data_out            ;
+//																			87          :       HOPSET_RX_FREQ_4[07:00]    <= 	data_out            ;
+//																			88          :       HOPSET_RX_FREQ_5[15:08]    <= 	data_out            ;
+//																			89          :       HOPSET_RX_FREQ_5[07:00]    <= 	data_out            ;
+//																			90          :       HOPSET_RX_FREQ_6[15:08]    <= 	data_out            ;
+//																			91          :       HOPSET_RX_FREQ_6[07:00]    <= 	data_out            ;
+//																			92          :       HOPSET_RX_FREQ_7[15:08]    <= 	data_out            ;
+//																			93          :       HOPSET_RX_FREQ_7[07:00]    <= 	data_out            ;
+//																			94          :       HOPSET_RX_FREQ_8[15:08]    <= 	data_out            ;
+//																			95          :       HOPSET_RX_FREQ_8[07:00]    <= 	data_out            ;
+//																			96          :       HOPSET_RX_FREQ_9[15:08]    <= 	data_out            ;
+//																			97          :       HOPSET_RX_FREQ_9[07:00]    <= 	data_out            ;
+//																			98          :       HOPSET_RX_FREQ_10[15:08]   <= 	data_out            ;
+//																			99          :       HOPSET_RX_FREQ_10[07:00]   <= 	data_out            ;
+//																			100         :       HOPSET_RX_FREQ_11[15:08]   <= 	data_out            ;
+//																			101         :       HOPSET_RX_FREQ_11[07:00]   <= 	data_out            ;
+//																			102         :       HOPSET_RX_FREQ_12[15:08]   <= 	data_out            ;
+//																			103         :       HOPSET_RX_FREQ_12[07:00]   <= 	data_out            ;
+//																			104         :       HOPSET_RX_FREQ_13[15:08]   <= 	data_out            ;
+//																			105         :       HOPSET_RX_FREQ_13[07:00]   <= 	data_out            ;
+//																			106         :       HOPSET_RX_FREQ_14[15:08]   <= 	data_out            ;
+//																			107         :       HOPSET_RX_FREQ_14[07:00]   <= 	data_out            ;
+//																			108         :       HOPSET_RX_FREQ_15[15:08]   <= 	data_out            ;
+//																			109         :       HOPSET_RX_FREQ_15[07:00]   <= 	data_out            ;
+//																			110         :       HOPSET_RX_FREQ_16[15:08]   <= 	data_out            ;
+//																			111         :       HOPSET_RX_FREQ_16[07:00]   <= 	data_out            ;
+//																			112         :       HOPSET_RX_FREQ_17[15:08]   <= 	data_out            ;
+//																			113         :       HOPSET_RX_FREQ_17[07:00]   <= 	data_out            ;
+//																			114         :       HOPSET_RX_FREQ_18[15:08]   <= 	data_out            ;
+//																			115         :       HOPSET_RX_FREQ_18[07:00]   <= 	data_out            ;
+//																			116         :       HOPSET_RX_FREQ_19[15:08]   <= 	data_out            ;
+//																			117         :       HOPSET_RX_FREQ_19[07:00]   <= 	data_out            ;
+//																			118         :       HOPSET_RX_FREQ_20[15:08]   <= 	data_out            ;
+//																			119         :       HOPSET_RX_FREQ_20[07:00]   <= 	data_out            ;
+//																			120         :       HOPSET_RX_FREQ_21[15:08]   <= 	data_out            ;
+//																			121         :       HOPSET_RX_FREQ_21[07:00]   <= 	data_out            ;
+//																			122         :       HOPSET_RX_FREQ_22[15:08]   <= 	data_out            ;
+//																			123         :       HOPSET_RX_FREQ_22[07:00]   <= 	data_out            ;
+//																			124         :       HOPSET_RX_FREQ_23[15:08]   <= 	data_out            ;
+//																			125         :       HOPSET_RX_FREQ_23[07:00]   <= 	data_out            ;
+//																			126         :       HOPSET_RX_FREQ_24[15:08]   <= 	data_out            ;
+//																			127         :       HOPSET_RX_FREQ_24[07:00]   <= 	data_out            ;
+//																			128         :       HOPSET_RX_FREQ_25[15:08]   <= 	data_out            ;
+//																			129         :       HOPSET_RX_FREQ_25[07:00]   <= 	data_out            ;
+//																			130         :       HOPSET_RX_FREQ_26[15:08]   <= 	data_out            ;
+//																			131         :       HOPSET_RX_FREQ_26[07:00]   <= 	data_out            ;
+//																			132         :       HOPSET_RX_FREQ_27[15:08]   <= 	data_out            ;
+//																			133         :       HOPSET_RX_FREQ_27[07:00]   <= 	data_out            ;
+//																			134         :       HOPSET_RX_FREQ_28[15:08]   <= 	data_out            ;
+//																			135         :       HOPSET_RX_FREQ_28[07:00]   <= 	data_out            ;
+//																			136         :       HOPSET_RX_FREQ_29[15:08]   <= 	data_out            ;
+//																			137         :       HOPSET_RX_FREQ_29[07:00]   <= 	data_out            ;
+//																			138         :       HOPSET_RX_FREQ_30[15:08]   <= 	data_out            ;
+//																			139         :       HOPSET_RX_FREQ_30[07:00]   <= 	data_out            ;
+//																			140         :       HOPSET_RX_FREQ_31[15:08]   <= 	data_out            ;
+//																			141         :       HOPSET_RX_FREQ_31[07:00]   <= 	data_out            ;
+//															endcase
+															
+															if (frame_length == 143)
+																									  FREQ_WORD_TRIGGER	   <=    0                   ;
+							                  end
+											else	if (frame_length  == 144)
+													begin
+																											frame_length    	  	<=    0                      ;
+																											CHECK_SUM           	<=    CHECK_SUM              ;	
+																			if (CHECK_SUM == 	data_out)
+																				begin
+																											ACK_FRAME_TRIGGER   	<=    1                      ;
+																											FREQ_WORD_TRIGGER	   <=    1                      ;
+																											RX_FREQ_TRIGGER         	<=    1                      ;
+																				end
+																	else
+																				begin
+																											NO_ACK_FRAME_TRIGGER	<=    1                      ;
+																											FREQ_WORD_TRIGGER	   <=    FREQ_WORD_TRIGGER      ;																											
+																											RX_FREQ_TRIGGER         	<=    RX_FREQ_TRIGGER            ;
+                                                            end			  																	
+													end										 
+								end
+
+/************************************	POWER_ON_SETTINGS_FRAME ****************************************/							
+									if (POWER_ON_SETTINGS_FRAME  == 1)                                           
+							         begin		
+												if (frame_length >= 12 && frame_length  <= 51)  // 12 51
+													begin 	
+																						         frame_length    <=   frame_length +  1 		  ;
+																						         CHECK_SUM       <=   CHECK_SUM    +  data_out  ;
+																	 
+																	if(frame_length == 12)	
+															         begin
+																									REMOTE_ID				<= 	data_out            ;
+															         end																									
+															else	if(frame_length == 13)	
+															         begin
+      																		               CHANNEL_NO           <= 	data_out            ;
+															         end																									
+															else	if(frame_length == 14)	
+															         begin
+																									MODE                 <= 	data_out   	        ;
+															         end																									
+															else	if(frame_length == 15)	
+															         begin
+																									TX_FREQ_WORD[15:8]	<= 	data_out            ;
+															         end																									
+															else	if(frame_length == 16)	
+															         begin
+																									TX_FREQ_WORD[07:0]	<= 	data_out   	        ;
+															         end																									
+															else	if(frame_length == 17)	
+															         begin
+																									RX_FREQ_WORD[15:8]	<= 	data_out            ;
+															         end																									
+															else	if(frame_length == 18)	
+															         begin
+																									RX_FREQ_WORD[07:0]	<= 	data_out   	        ;																								
+															         end																									
+															else	if(frame_length == 19)	
+																		begin  					// POWER
+																									     FREQ_WORD_TRIGGER	   <=    0                   ;																			
+																											RX_FREQ_TRIGGER    <=         0              ;
+																											TX_POWER       <=    data_out            ;
+                                                            case(data_out)
+																				       00     :      RX_FREQ_VALUE      <=    8'h F5              ; /* AUTO */
+																				       01     :      RX_FREQ_VALUE    	<=    8'h E7              ; /* LOW  */
+																				       02     :      RX_FREQ_VALUE    	<=    8'h FF              ; /* HIGH */	
+																				       03     :      RX_FREQ_VALUE    	<=    8'h FF              ;
+																				       04     :      RX_FREQ_VALUE    	<=    8'h F9              ;
+																				       05     :      RX_FREQ_VALUE    	<=    8'h F3              ;
+																				       06     :      RX_FREQ_VALUE    	<=    8'h ED              ;
+																				       07     :      RX_FREQ_VALUE    	<=    8'h E7              ;
+																				       08     :      RX_FREQ_VALUE    	<=    8'h E1              ;
+																				       09     :      RX_FREQ_VALUE    	<=    8'h DB              ;
+																				       10     :      RX_FREQ_VALUE    	<=    8'h D5              ;
+//																				       11     :      RX_FREQ_VALUE    	<=    8'h EE      		  ;
+//																				       12     :      RX_FREQ_VALUE    	<=    8'h F0      		  ;
+//																				       13     :      RX_FREQ_VALUE    	<=    8'h F2      		  ;
+//																				       14     :      RX_FREQ_VALUE    	<=    8'h F4      		  ;
+//																				       15     :      RX_FREQ_VALUE    	<=    8'h F6      		  ;
+//																				       16     :      RX_FREQ_VALUE    	<=    8'h F8      		  ;
+//																				       17     :      RX_FREQ_VALUE    	<=    8'h FA      		  ;
+//																				       18     :      RX_FREQ_VALUE    	<=    8'h FB      		  ;
+//																				       19     :      RX_FREQ_VALUE    	<=    8'h FC      		  ;
+//																				       20     :      RX_FREQ_VALUE    	<=    8'h FD      		  ;
+//																				       21     :      RX_FREQ_VALUE    	<=    8'h FE      		  ;	
+//																				       22     :      RX_FREQ_VALUE    	<=    8'h FF       		  ;
+                                                                  default : 		RX_FREQ_VALUE    	<=    8'h FF       		  ;//data_out     		  ;																		 
+                                                            endcase																				
+																		end
+															else	if(frame_length == 20)	
+															         begin
+																		                           FEC_ON_OFF		       <= data_out     ;
+																		end
+															else	if(frame_length == 21)
+															         begin															
+																											ENCRYPT_ON_OFF	       <=  data_out    ;
+																		end																											
+															else	if(frame_length == 22)	
+															         begin																
+																											SLOT_ASSIGNMENT	    <=  data_out    ;
+																		end	
+                                                            
+															else	if(frame_length == 23)	
+															         begin																
+																											PA_BITE_OUT[31:24]	    <=  data_out    ;
+																		end	
+                                                            
+															else	if(frame_length == 24)	
+															         begin																
+																											PA_BITE_OUT[23:16]	    <=  data_out    ;
+																		end	
+                                                            
+															else	if(frame_length == 25)	
+															         begin																
+																											PA_BITE_OUT[15:8]	    <=  data_out    ;
+																		end	
+                                                            
+															else	if(frame_length == 26)	
+															         begin																
+																											PA_BITE_OUT[7:0]	    <=  data_out    ;
+																		end	
+															
+                                                            
+															else	if(frame_length >= 28 && frame_length <= 39)	
+															         begin																
+															                  case(frame_length)   
+																				         28    : 		BYTE_24[95:88]    <=  data_out    ;   
+																				         29    : 		BYTE_24[87:80]    <=  data_out    ;   
+																				         30    : 		BYTE_24[79:72]    <=  data_out    ;   
+																				         31    : 		BYTE_24[71:64]    <=  data_out    ;   
+																				         32    : 		BYTE_24[63:56]    <=  data_out    ;   
+																				         33    : 		BYTE_24[55:48]    <=  data_out    ;   
+																				         34    : 		BYTE_24[47:40] 	<=  data_out    ;
+																				         35    : 		BYTE_24[39:32]    <=  data_out    ;   
+																				         36    : 		BYTE_24[31:24]    <=  data_out    ;   
+																				         37    : 		BYTE_24[23:16]    <=  data_out    ;   
+																				         38    : 		BYTE_24[15:08]    <=  data_out    ;   
+																				         39    : 		BYTE_24[07:00]    <=  data_out    ;   																						
+                                                               endcase
+																		 end
+
+															else	if(frame_length >= 40 && frame_length <= 44)	
+															         begin			
+																                case(frame_length)	
+
+                                                                     40    : 	POLY_BYTE_24_a <= BYTE_24[23:00] + BYTE_24[47:24]  ; 
+                                                                     41    : 	POLY_BYTE_24_b <= BYTE_24[71:48] + BYTE_24[95:72]  ;  	
+                                                                     42    : 	POLY_BYTE_24   <={POLY_BYTE_24_a + POLY_BYTE_24_b };
+									                                     endcase
+																		end
+	
+				
+																		 
+																		
+//															else	if(frame_length >= 23 && frame_length <= 34)	
+//															         begin   
+//															                  case(frame_length)
+//																				         23    : 		NMS_IP_ADDR[95:88]    <=  data_out    ;            
+//																				         24    : 		NMS_IP_ADDR[87:80]    <=  data_out    ;   
+//																				         25    : 		NMS_IP_ADDR[79:72]    <=  data_out    ;   
+//																				         26    : 		NMS_IP_ADDR[71:64]    <=  data_out    ;   
+//																				         27    : 		NMS_IP_ADDR[63:56]    <=  data_out    ;   
+//																				         28    : 		NMS_IP_ADDR[55:48]    <=  data_out    ;   
+//																				         29    : 		NMS_IP_ADDR[47:40]    <=  data_out    ;   
+//																				         30    : 		NMS_IP_ADDR[39:32]    <=  data_out    ;   
+//																				         31    : 		NMS_IP_ADDR[31:24]    <=  data_out    ;   
+//																				         32    : 		NMS_IP_ADDR[23:16]    <=  data_out    ;   
+//																				         33    : 		NMS_IP_ADDR[15:08]    <=  data_out    ;   
+//																				         34    : 		NMS_IP_ADDR[07:00] 	 <=  data_out    ;
+//                                                               endcase																							
+//																		end
+//															else	if(frame_length >= 35 && frame_length <= 46)	
+//															         begin   
+//															                  case(frame_length)
+//																				         35    : 		TRAFFIC_IP_ADDR[95:88] <=  data_out    ;            
+//																				         36    : 		TRAFFIC_IP_ADDR[87:80] <=  data_out    ;   
+//																				         37    : 		TRAFFIC_IP_ADDR[79:72] <=  data_out    ;   
+//																				         38    : 		TRAFFIC_IP_ADDR[71:64] <=  data_out    ;   
+//																				         39    : 		TRAFFIC_IP_ADDR[63:56] <=  data_out    ;   
+//																				         40    : 		TRAFFIC_IP_ADDR[55:48] <=  data_out    ;   
+//																				         41    : 		TRAFFIC_IP_ADDR[47:40] <=  data_out    ;   
+//																				         42    : 		TRAFFIC_IP_ADDR[39:32] <=  data_out    ;   
+//																				         43    : 		TRAFFIC_IP_ADDR[31:24] <=  data_out    ;   
+//																				         44    : 		TRAFFIC_IP_ADDR[23:16] <=  data_out    ;   
+//																				         45    : 		TRAFFIC_IP_ADDR[15:08] <=  data_out    ;   
+//																				         46    : 		TRAFFIC_IP_ADDR[07:00] <=  data_out    ;   	
+//                                                               endcase																							
+//																		end
+															else	if(frame_length == 47)							
+															         begin              
+																		                           BEAM_CONFIG            <=  data_out    ;  					
+																		end 
+															else	if(frame_length >= 48 && frame_length <= 49)	
+															         begin               
+
+																		end
+													end 
+										else	if (frame_length  == 52)
+													begin
+																											frame_length    	  	<=    0                      ;
+																											CHECK_SUM           	<=    CHECK_SUM              ;	
+																			if (CHECK_SUM == 	data_out)
+																				begin
+																											ACK_FRAME_TRIGGER   	<=    1                      ;
+																											FREQ_WORD_TRIGGER	   <=    1                      ;
+																											RX_FREQ_TRIGGER         	<=    1                      ;
+																				end
+																	else
+																				begin
+																											NO_ACK_FRAME_TRIGGER	<=    1                      ;
+																											FREQ_WORD_TRIGGER	   <=    FREQ_WORD_TRIGGER      ;																											
+																											RX_FREQ_TRIGGER         	<=    RX_FREQ_TRIGGER            ;
+                                                            end			  																	
+													end	
+					               end			 						
+                  end
+		 /*-----------------------------------*/    /*----------------------------*/ /*---------------------------------*/								
+         end					
+end  
+									assign			CHK_SUM_DATA_TX   	=  CHECK_SUM_DATA   + TX_MODULE_DATA[15:8]   + TX_MODULE_DATA[07:0] ;	
+									assign			CHECK_SUM_RETURN_TX 	=  CHECK_SUM_RETURN + TX_MODULE_DATA[15:8]   + TX_MODULE_DATA[07:0] +
+									                                                          CHK_SUM_DATA_TX[15:8]  + CHK_SUM_DATA_TX[7:0] ;	
+				
+									assign			CHK_SUM_DATA_BB   	=  CHECK_SUM_DATA   + 8'h 81/*BB_MODULE_DATA[127:120]*/ + BB_MODULE_DATA[119:112] + 
+																						BB_MODULE_DATA[111:104] + BB_MODULE_DATA[103:96] + BB_MODULE_DATA[95:88] +
+																						BB_MODULE_DATA[87:80] + BB_MODULE_DATA[79:72] + BB_MODULE_DATA[71:64] +																		
+																						BB_MODULE_DATA[63:56] + BB_MODULE_DATA[55:48] + BB_MODULE_DATA[47:40] +
+																						BB_MODULE_DATA[39:32] + BB_MODULE_DATA[31:24] + BB_MODULE_DATA[23:16] +	
+																						BB_MODULE_DATA[15:08] + BB_MODULE_DATA[07:0] ;
+																						
+									assign			CHECK_SUM_RETURN_BB 	=  CHECK_SUM_RETURN + 8'h 81/*BB_MODULE_DATA[127:120]*/ + BB_MODULE_DATA[119:112] + 
+																						BB_MODULE_DATA[111:104] + BB_MODULE_DATA[103:96] + BB_MODULE_DATA[95:88] +
+																						BB_MODULE_DATA[87:80] + BB_MODULE_DATA[79:72] + BB_MODULE_DATA[71:64] +																		
+																						BB_MODULE_DATA[63:56] + BB_MODULE_DATA[55:48] + BB_MODULE_DATA[47:40] +
+																						BB_MODULE_DATA[39:32] + BB_MODULE_DATA[31:24] + BB_MODULE_DATA[23:16] +	
+																						BB_MODULE_DATA[15:08] + BB_MODULE_DATA[07:0] + CHK_SUM_DATA_BB[15:8]  + 
+																						CHK_SUM_DATA_BB[7:0] ;														 
+																												 
+																											 
+									assign			CHK_SUM_DATA_PA   	=  CHECK_SUM_DATA   			+ PA_MODULE_DATA_CHK_SUM                 ;	
+									assign			CHECK_SUM_RETURN_PA 	=  CHECK_SUM_RETURN 			+ PA_MODULE_DATA_CHK_SUM[07:00]          +
+									                                       CHK_SUM_DATA_PA[15:8]  	+ CHK_SUM_DATA_PA[07:00]                 ;																																					
+
+									assign			CHK_SUM_DATA_PSM     =  CHECK_SUM_DATA   			+ PSM_MODULE_DATA_CHK_SUM                ;																			 
+									assign			CHECK_SUM_RETURN_PSM =  CHECK_SUM_RETURN 			+ PSM_MODULE_DATA_CHK_SUM[07:00]         +
+									                                       CHK_SUM_DATA_PSM[15:8] 	+ CHK_SUM_DATA_PSM[07:00]                ;
+																						
+									assign			CHECK_SUM_DATA_ODU   =  CHECK_SUM_DATA   			+ ODU_MODULE_DATA_CHK_SUM                ;																			 
+									assign			CHECK_SUM_RETURN_ODU =  CHECK_SUM_RETURN 			+ ODU_MODULE_DATA_CHK_SUM[07:00]         +
+									                                       CHECK_SUM_DATA_ODU[15:8]+ CHECK_SUM_DATA_ODU[07:0]               ;																																				
+                           									
+									
+									assign			CHK_SUM_DATA_LINK_STAT   	=  CHECK_SUM_DATA   +LINK_STAT_DATA__ [47:40]+ LINK_STAT_DATA__[39:32] + LINK_STAT_DATA__[31:24] +   LINK_STAT_DATA__[23:16] +LINK_STAT_DATA__[15:08] +	   LINK_STAT_DATA__[07:00] 	  ;
+									assign			CHECK_SUM_RETURN_LINK_STAT =  CHECK_SUM_RETURN + LINK_STAT_DATA__[47:40]+ LINK_STAT_DATA__[39:32] + LINK_STAT_DATA__[31:24] +   LINK_STAT_DATA__[23:16] +LINK_STAT_DATA__[15:08] +	   LINK_STAT_DATA__[07:00] 	   +
+									                                                          CHK_SUM_DATA_LINK_STAT [15:8]  + CHK_SUM_DATA_LINK_STAT [7:0] ;
+
+								   assign			CHK_SUM_DATA_BEAM_LEARN   	=  CHECK_SUM_DATA   +NEW_BEAM_LEARN_ [47:40]+ NEW_BEAM_LEARN_[39:32] + NEW_BEAM_LEARN_[31:24] +  NEW_BEAM_LEARN_[23:16] +NEW_BEAM_LEARN_[15:08] +	   NEW_BEAM_LEARN_[07:00] 	  ;
+									assign			CHECK_SUM_RETURN_BEAM_LEARN =  CHECK_SUM_RETURN + NEW_BEAM_LEARN_[47:40]+ NEW_BEAM_LEARN_[39:32] + NEW_BEAM_LEARN_[31:24] +   NEW_BEAM_LEARN_[23:16] +NEW_BEAM_LEARN_[15:08] +	   NEW_BEAM_LEARN_[07:00] 	   +
+									                                                          CHK_SUM_DATA_BEAM_LEARN [15:8]  + CHK_SUM_DATA_BEAM_LEARN [7:0] ;
+
+always @ (posedge CLK_9P6_KHZ or negedge reset) 
+begin 
+			if (reset == 0)
+				begin
+														delay_RETURN_FRAME 		<= 	0                                                          ;
+														TX_REG        				<=    0                                                          ;
+														TX_EMPTY      				<=    1                                                          ;
+														UART_TRANSMIT        	<=    1                                                          ;
+														UART_TX_CNT          	<=    0                                                          ;
+														WORD_CNT_TX_BYTE     	<=    0                                                          ;										
+				end
+	else 
+				begin
+							if (COMMAND_FRAME_TX == 1) //TX_MODULE  COMMAND_FRAME_TX
+								begin
+									      delay_RETURN_FRAME  <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1               ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 16)
+														begin
+																					TX_EMPTY  <=    0	                                               	  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+																		  12    : TX_REG   <=  TX_MODULE_DATA[15:08] 	                             ;
+																		  13    : TX_REG   <=  TX_MODULE_DATA[07:00] 	                             ;
+																		  14    : TX_REG   <=  CHK_SUM_DATA_TX[15:08]                                ;	
+																		  15    : TX_REG   <=  CHK_SUM_DATA_TX[07:00]                                ;	
+																		  16    : TX_REG   <=  CHECK_SUM_RETURN_TX                                   ;																							  
+																endcase	
+														end																 
+											end
+								end
+					else  if (COMMAND_FRAME_BB == 1) 
+								begin
+									       delay_RETURN_FRAME <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1               ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 30)
+														begin
+																					 TX_EMPTY <=    0	                                                  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+
+												
+																		  27    : TX_REG   <=  8'h 81;//BB_MODULE_DATA[127:120]                               ;
+																		  26    : TX_REG   <=  BB_MODULE_DATA[119:112]                               ;
+																		  25    : TX_REG   <=  BB_MODULE_DATA[111:104]                               ;
+																		  24    : TX_REG   <=  BB_MODULE_DATA[103:96]                                ;
+																		  23    : TX_REG   <=  BB_MODULE_DATA[95:88] 	                             ;
+																		  22    : TX_REG   <=  BB_MODULE_DATA[87:80] 	                             ;
+																		  21    : TX_REG   <=  BB_MODULE_DATA[79:72] 	                             ;
+																		  20    : TX_REG   <=  BB_MODULE_DATA[71:64] 	                             ;																						  
+																		  19    : TX_REG   <=  BB_MODULE_DATA[63:56] 	                             ;																						  
+																		  18    : TX_REG   <=  BB_MODULE_DATA[55:48] 	                             ;
+																		  17    : TX_REG   <=  BB_MODULE_DATA[47:40] 	                             ;
+																		  16    : TX_REG   <=  BB_MODULE_DATA[39:32] 	                             ;
+																		  15    : TX_REG   <=  BB_MODULE_DATA[31:24] 	                             ;
+																		  14    : TX_REG   <=  BB_MODULE_DATA[23:16] 	                             ;
+																		  13    : TX_REG   <=  BB_MODULE_DATA[15:08] 	                             ;																						  
+																		  12    : TX_REG   <=  BB_MODULE_DATA[07:00]                                 ;
+																		  
+																		  28    : TX_REG   <=  CHK_SUM_DATA_BB[15:08]                                ;	
+																		  29    : TX_REG   <=  CHK_SUM_DATA_BB[07:00]                                ;	
+																		  30    : TX_REG   <=  CHECK_SUM_RETURN_BB                                   ;			
+																endcase	
+														end																 
+											end
+								end								
+               else  if (COMMAND_FRAME_PA == 1) 
+								begin
+									       delay_RETURN_FRAME <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1               ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 21)
+														begin
+																					 TX_EMPTY <=    0	                                                  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+
+																		  18    : TX_REG   <=  PA_MODULE_DATA[55:48] 	                             ;																		  
+																		  17    : TX_REG   <=  PA_MODULE_DATA[47:40] 	                             ;
+																		  16    : TX_REG   <=  PA_MODULE_DATA[39:32] 	                             ;
+																		  15    : TX_REG   <=  PA_MODULE_DATA[31:24] 	                             ;
+																		  14    : TX_REG   <=  PA_MODULE_DATA[23:16] 	                             ;
+																		  13    : TX_REG   <=  PA_MODULE_DATA[15:08] 	                             ;																						  
+																		  12    : TX_REG   <=  PA_MODULE_DATA[07:00] 	                             ;
+
+																		  
+																		  19    : TX_REG   <=  CHK_SUM_DATA_PA[15:08]                                ;	
+																		  20    : TX_REG   <=  CHK_SUM_DATA_PA[07:00]                                ;	
+																		  21    : TX_REG   <=  CHECK_SUM_RETURN_PA                                   ;			
+																endcase	
+														end																 
+											end
+								end
+               else  if (COMMAND_FRAME_PSM == 1) 
+								begin
+											  delay_RETURN_FRAME <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1              ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 26)
+													   begin
+																	            TX_EMPTY  <=    0	                                                  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+																		  
+																		  23    : TX_REG   <=  PSM_MODULE_DATA[95:88] 	                             ;
+																		  22    : TX_REG   <=  PSM_MODULE_DATA[87:80] 	                             ;
+																		  21    : TX_REG   <=  PSM_MODULE_DATA[79:72] 	                             ;
+																		  20    : TX_REG   <=  PSM_MODULE_DATA[71:64] 	                             ;																						  
+																		  19    : TX_REG   <=  PSM_MODULE_DATA[63:56] 	                             ;																						  
+																		  18    : TX_REG   <=  PSM_MODULE_DATA[55:48] 	                             ;
+																		  17    : TX_REG   <=  PSM_MODULE_DATA[47:40] 	                             ;
+																		  16    : TX_REG   <=  PSM_MODULE_DATA[39:32] 	                             ;
+																		  15    : TX_REG   <=  PSM_MODULE_DATA[31:24] 	                             ;
+																		  14    : TX_REG   <=  PSM_MODULE_DATA[23:16] 	                             ;
+																		  13    : TX_REG   <=  PSM_MODULE_DATA[15:08] 	                             ;																						  
+																		  12    : TX_REG   <=  PSM_MODULE_DATA[07:00] 	                             ;
+																		  
+																		  24    : TX_REG   <=  CHK_SUM_DATA_PSM[15:08]                               ;	
+																		  25    : TX_REG   <=  CHK_SUM_DATA_PSM[07:00]                               ;	
+																		  26    : TX_REG   <=  CHECK_SUM_RETURN_PSM                                  ;		
+																 endcase	
+														end																 
+											end
+							   end	
+              else  if (COMMAND_FRAME_LINK== 1) 
+								begin
+											  delay_RETURN_FRAME <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1              ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 20)
+													   begin
+																	            TX_EMPTY  <=    0	                                                  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  8'h00;//LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  8'h0e;//LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+																		  
+																		  12    : TX_REG   <=  LINK_STAT_DATA__[47:40] 	                             ;
+																		  13    : TX_REG   <=  LINK_STAT_DATA__[39:32] 	                             ;
+																		  14    : TX_REG   <=  LINK_STAT_DATA__[31:24] 	                             ;
+																		  15    : TX_REG   <=  LINK_STAT_DATA__[23:16] 	                             ;
+																		  16    : TX_REG   <=  LINK_STAT_DATA__[15:08] 	                             ;																						  
+																		  17    : TX_REG   <=  LINK_STAT_DATA__[07:00]                               ;
+																		  
+																		  
+																		  18    : TX_REG   <=  CHK_SUM_DATA_LINK_STAT[15:08]                         ;	
+																		  19    : TX_REG   <=  CHK_SUM_DATA_LINK_STAT[07:00]                         ;	
+																		  20    : TX_REG   <=  CHECK_SUM_RETURN_LINK_STAT                            ;		  
+																 endcase	
+														end																 
+											end
+							   end		
+              else  if (COMMAND_BEAM_LEARN== 1) 
+								begin
+											  delay_RETURN_FRAME <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1              ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 20)
+													   begin
+																	            TX_EMPTY  <=    0	                                                  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  8'h00;//LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  8'h0e;//LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+																	  
+                                                        
+																		  12    : TX_REG   <= NEW_BEAM_LEARN_[07:00]                                 ;
+																		  13    : TX_REG   <= NEW_BEAM_LEARN_[15:08]                                 ;
+																		  14    : TX_REG   <= NEW_BEAM_LEARN_[23:16]                                 ;
+																		  15    : TX_REG   <= NEW_BEAM_LEARN_[31:24]                                 ;
+																		  16    : TX_REG   <= NEW_BEAM_LEARN_[39:32]                                 ;																						  
+																		  17    : TX_REG   <= NEW_BEAM_LEARN_[47:40]                                 ;														  
+																		  18    : TX_REG   <=  CHK_SUM_DATA_BEAM_LEARN[15:08]                        ;	
+																		  19    : TX_REG   <=  CHK_SUM_DATA_BEAM_LEARN[07:00]                        ;	
+																		  20    : TX_REG   <=  CHECK_SUM_RETURN_BEAM_LEARN                           ;		  
+																 endcase	
+														end																 
+											end
+							   end		
+               else  if (ODU_BITE_FLAG == 1) 
+								begin
+											 delay_RETURN_FRAME <= (delay_RETURN_FRAME == 1000) ? 1000 : delay_RETURN_FRAME + 1               ;											  
+										if (delay_RETURN_FRAME == 1000)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 22)
+													   begin
+																					TX_EMPTY  <=    0                                               	  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  LENGTH_RETURN[15:08]		                             ;
+																		  5     : TX_REG   <=  LENGTH_RETURN[07:00]		                             ;
+																		  6     : TX_REG   <=  8'h A4 						                             ;
+																		  7     : TX_REG   <=  8'h 00 						                             ;	
+																		  8     : TX_REG   <=  8'h 00 						                             ;
+																		  9     : TX_REG   <=  8'h 00 						                             ;
+																		  10    : TX_REG   <=  8'h 00 						                             ;
+																		  
+																		  11    : TX_REG   <=  DATA_TYPE             	                             ;
+																																								  
+																		  12    : TX_REG   <=  BYTE_ODU[63:56] 			                             ;																						  
+																		  13    : TX_REG   <=  BYTE_ODU[55:48] 			                             ;
+																		  14    : TX_REG   <=  BYTE_ODU[47:40] 			                             ;
+																		  15    : TX_REG   <=  BYTE_ODU[39:32] 			                             ;
+																		  16    : TX_REG   <=  BYTE_ODU[31:24] 			                             ;
+																		  17    : TX_REG   <=  BYTE_ODU[23:16] 			                             ;
+																		  18    : TX_REG   <=  BYTE_ODU[15:08] 			                             ;																						  
+																		  19    : TX_REG   <=  BYTE_ODU[07:00] 			                             ;
+																		  20    : TX_REG   <=  CHECK_SUM_DATA_ODU[15:08]                             ;	
+																		  21    : TX_REG   <=  CHECK_SUM_DATA_ODU[07:00]                             ;	
+																		  22    : TX_REG   <=  CHECK_SUM_RETURN_ODU                                  ;		
+																endcase	
+														end																 
+											end
+								end									
+              else  if ((ACK_FRAME_TRIGGER == 1))
+								begin
+									       delay_RETURN_FRAME <= (delay_RETURN_FRAME == 100) ? 100 : delay_RETURN_FRAME + 1               ;											  
+										if (delay_RETURN_FRAME == 100)
+											begin 
+													if(TX_EMPTY && WORD_CNT_TX_BYTE <= 07)
+														begin
+																	            TX_EMPTY <=   0	                                                  ;
+
+																case(WORD_CNT_TX_BYTE)
+																		  0     : TX_REG   <=  8'h 55 						                             ;
+																		  1     : TX_REG   <=  8'h 10 						                             ;
+																		  2     : TX_REG   <=  DESTINATION_ID  			                             ;
+																		  3     : TX_REG   <=  SOURCE_ID       			                             ;
+																		  4     : TX_REG   <=  8'h 00             		                             ;
+																		  5     : TX_REG   <=  8'h 01             		                             ;
+																		  6     : TX_REG   <=  8'h AA 						                             ;
+																		  7     : TX_REG   <=  CHECK_SUM_ACK				                             ;			
+																endcase	
+														end																 
+											end
+									end								
+					else
+							      begin
+																					WORD_CNT_TX_BYTE       <=  0                                        ;
+																					delay_RETURN_FRAME     <=  0                                        ;																					  
+									end	
+							if (!TX_EMPTY) 
+								begin
+																					UART_TX_CNT 			  <=  UART_TX_CNT + 1							     ;
+													if (UART_TX_CNT == 0) 
+														begin
+																					UART_TRANSMIT 		     <=  0										           ;
+														end
+										  else	if (UART_TX_CNT > 0 && UART_TX_CNT < 9) 
+														begin
+																					UART_TRANSMIT 		     <=  TX_REG[UART_TX_CNT -1]					     ;
+														end
+										  else	if (UART_TX_CNT == 9) 
+														begin
+																					UART_TRANSMIT 		     <=  1										           ;
+																					UART_TX_CNT 		  	  <=  0                                        ;
+																					TX_EMPTY      		     <=  1                                        ;
+																					WORD_CNT_TX_BYTE 	     <=  WORD_CNT_TX_BYTE + 1                     ;
+														end
+								end
+				end
+end
+endmodule	
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/*                                                   UART RECEIVE MODULE                                                               */
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////	
+module        	UART_RECEIVE(  	
+										clk                 	  , 
+										reset               	  , 
+										DATA_IN             	  , 
+										data_out            	  ,
+										data_present_buf_2   												
+								  );
+										
+input                    		clk                 	  , 
+										reset               	  ;
+input                    		DATA_IN             	  ;
+(*KEEP="TRUE"*)
+output 	reg 	[07:00]     	data_out            	  ;
+			reg       		 		data_present_buf_1 	  ;
+(*KEEP="TRUE"*)
+output   reg   					data_present_buf_2 	  ;
+//      	reg  				 		clk_generation_uart 	  ;
+			reg 	[03:00] 	 		mod_16_cntr            ;
+			reg 	[03:00] 	 		data_cnt            	  ;
+			reg             		window              	  , 
+										data_1                 ;
+			reg                  data_present           ;
+			reg 	[07:00]     	data_out_temp       	  ;
+            wire clk_buffered;
+         /*-------------------------------------------------------------------------------------------------------*/													  														  
+BUFG                    CLKFX_BUFG11( 
+														.I(clk                	               ), 
+														.O(clk_buffered          	            )
+												)  ;
+         /*-------------------------------------------------------------------------------------------------------*/												
+always @ (negedge clk_buffered )
+begin
+		   if (reset == 0)
+				begin 
+												data_1    			   	<= 		DATA_IN   								; 
+												window     					<= 		0         								; 
+												mod_16_cntr 				<= 		0         								; 
+												data_cnt   					<= 		0         								; 
+//												clk_generation_uart		<=			0         								; 	
+												data_present         	<= 		0         								;
+				end
+	else
+				begin 
+												 data_1   					<=  		DATA_IN              			   ;
+						if ((window == 0) && (data_1 == 0))
+							begin 
+												 window 						<= 		1 			 								;  
+												 mod_16_cntr 				<= 		0 			 								; 
+												 data_cnt 					<= 		0 		    								; 
+												 data_present  			<=       0         								;
+												 data_present_buf_1 		<=  		0         								;
+												 data_present_buf_2 		<=  		0         								;
+							end
+				else  if (window == 1)
+							begin						
+																	mod_16_cntr 					<= mod_16_cntr + 1      ;
+									if (mod_16_cntr == 7)
+										begin 
+																	data_cnt  						<= data_cnt + 1 	      ; 						
+														if (data_cnt >= 1 && data_cnt <= 8)
+															begin
+																	data_out_temp[data_cnt-1] 	<= data_1 		         ;
+																	data_present              	<= 1                    ;
+															end
+														if (data_cnt == 9 && data_1 == 1)
+															begin
+																	window        					<=  0 				      ; 
+																	data_present  					<=  0                   ;
+																	data_out 					   <=  data_out_temp       ;				
+															end
+												else  if (data_cnt == 9 && data_1 != 1)
+															begin
+																	window        					<=  0                   ;
+																	data_present  					<=  1                   ;
+															end			
+										end
+							end	
+				else
+							begin
+									                 //  data_out_temp <= 8'h FF ;
+							end			
+																  data_present_buf_1 			<=  data_present        ;			
+																  data_present_buf_2 			<=  data_present_buf_1  ;			
+			  end	
+end			  
+// synthesis RX_FREQribute clock_signal of clk         				is 	true	
+// synthesis RX_FREQribute clock_signal of data_present_buf_2      is 	true			  
+endmodule	
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
